@@ -155,12 +155,16 @@ def results_table(preds: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values(["season", "model"]).reset_index(drop=True)
 
 
-def paired_vs_baseline(preds: pd.DataFrame, model: str, baseline: str, seed: int = 42) -> dict:
+def paired_vs_baseline(
+    preds: pd.DataFrame, model: str, baseline: str, seed: int = 42, match_ids: set | None = None
+) -> dict:
     """
     Paired bootstrap of (loss_model - loss_baseline) on matches where BOTH have a forecast AND the
     market quote exists, so every comparison uses the identical match set. Negative = model better.
     """
     elig = preds[preds["market_eligible"]]
+    if match_ids is not None:
+        elig = elig[elig["match_id"].isin(match_ids)]
     wide = elig.pivot(index="match_id", columns="model", values="p")
     y = elig.drop_duplicates("match_id").set_index("match_id")["y"].reindex(wide.index)
     pair = wide[[model, baseline]].dropna()

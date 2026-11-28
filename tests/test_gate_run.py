@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 
 from evaluation import gate
 from tests.test_ensemble_wf import FACTORIES, _frame, _Logit
@@ -43,3 +44,22 @@ def test_missing_baseline_fails_closed_instead_of_crashing(db_session):
     checks, _ = gate.run_gate(_frame(), db_session, factories=FACTORIES)  # no elo_baseline component
     elo = {c.name: c for c in checks}["ensemble_vs_elo"]
     assert not elo.ok and "not part of" in elo.detail
+
+
+def test_per_era_comparison_is_reported_but_does_not_decide_the_verdict(db_session):
+    from db.models.odds_snapshots import OddsSnapshot
+
+    df = _frame()
+    for mid, season in zip(df["match_id"], df["season"], strict=True):
+        db_session.add(OddsSnapshot(
+            match_id=int(mid), bookmaker="aussportsbetting", home_odds=2.0, away_odds=2.0,
+            home_implied_prob=0.5, away_implied_prob=0.5, overround=1.0,
+            snapshot_time=pd.Timestamp(f"{season}-03-01"), snapshot_type="closing",
+            provenance=f"x:book={'pinnacle' if season < 2022 else 'bet365'}"))
+    db_session.commit()
+    checks, art = gate.run_gate(df, db_session, factories=GATE_FACTORIES)
+    era = {c.name: c for c in checks if "[" in c.name}
+    assert {"ensemble_vs_bookmaker[pinnacle]", "ensemble_vs_bookmaker[bet365]"} <= set(era)
+    assert all(c.informational for c in era.values())
+    assert {e["era"] for e in art["era_comparisons"]} == {"pinnacle", "bet365"}
+    assert "per source-book era" in gate.render_report(checks, art, df, "synthetic", final_eval=False)

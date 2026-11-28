@@ -20,6 +20,7 @@ CLI: python -m evaluation.gate [--final-eval] [--features PATH] [--out docs/gate
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -67,6 +68,7 @@ class Check:
     ok: bool
     detail: str
     info: list[str] = field(default_factory=list)  # reported separately, never counted as verified
+    informational: bool = False  # printed PASS/FAIL by the same rule but does not decide the gate verdict
 
 
 # ---------------------------------------------------------------------------
@@ -182,6 +184,18 @@ def adversarial_validation(df: pd.DataFrame, seed: int = 0) -> tuple[float, int,
 # (c) ensemble vs baselines
 # ---------------------------------------------------------------------------
 
+def bookmaker_eras(db: Session) -> dict[int, str]:
+    """match_id -> source-book era parsed from odds_snapshots.provenance ('book=pinnacle|bet365')."""
+    out: dict[int, str] = {}
+    for mid, prov in db.query(OddsSnapshot.match_id, OddsSnapshot.provenance).filter(
+        OddsSnapshot.provenance.isnot(None)
+    ):
+        m = re.search(r"book=(\w+)", prov)
+        if m:
+            out[mid] = m.group(1)
+    return out
+
+
 def _comparison_check(name: str, c: dict) -> Check:
     ok = c["n"] >= MIN_ELIGIBLE and c["brier_hi"] < 0 and c["logloss_hi"] < 0
     detail = (f"n={c['n']} (need >= {MIN_ELIGIBLE}); "
@@ -231,6 +245,20 @@ def run_gate(
         checks.append(_comparison_check(name, comp) if comp["n"] > 0
                       else Check(name, False, "no market-eligible matches with both forecasts"))
         art["comparisons"].append(comp)
+    # per source-book era (same rule, informational: does not decide the verdict)
+    art["era_comparisons"] = []
+    eras = bookmaker_eras(db)
+    for era in sorted(set(eras.values())):
+        ids = {m for m, e in eras.items() if e == era}
+        for baseline, short in (("elo_baseline", "elo"), ("bookmaker", "bookmaker")):
+            if baseline not in have:
+                continue
+            comp = {**paired_vs_baseline(wf.predictions, "ensemble", baseline, match_ids=ids), "era": era}
+            art["era_comparisons"].append(comp)
+            name = f"ensemble_vs_{short}[{era}]"
+            c = _comparison_check(name, comp) if comp["n"] > 0 else Check(name, False, "no eligible matches in this era")
+            c.informational = True
+            checks.append(c)
     # informational: every other component vs both baselines
     for model in [m for m in wf.predictions["model"].unique() if m not in ("ensemble", "bookmaker", "elo_baseline")]:
         for baseline in sorted({"elo_baseline", "bookmaker"} & have):
@@ -258,7 +286,7 @@ def render_report(checks: list[Check], art: dict, df: pd.DataFrame, source: str,
         "matches; ensemble must beat each baseline with the paired-bootstrap 95% CI entirely below 0 on Brier AND log-loss.",
         "", "## Checks", "", "| check | result | detail |", "|---|---|---|",
     ]
-    out += [f"| {c.name} | **{'PASS' if c.ok else 'FAIL'}** | {c.detail} |" for c in checks]
+    out += [f"| {c.name}{' (info)' if c.informational else ''} | **{'PASS' if c.ok else 'FAIL'}** | {c.detail} |" for c in checks]
     info = [line for c in checks for line in c.info]
     if info:
         out += ["", "Unverified (reported separately, not counted as verified):", *[f"- {i}" for i in info]]
@@ -280,6 +308,10 @@ def render_report(checks: list[Check], art: dict, df: pd.DataFrame, source: str,
     if art.get("tuned"):
         out += ["", "## Nested hyperparameters (tuned on seasons <= the listed season only)", ""]
         out += [f"- <= {s}: `{v}`" for s, v in sorted(art["tuned"].items())]
+    if art.get("era_comparisons"):
+        out += ["", "## Ensemble vs baselines per source-book era (informational; same PASS rule)", "",
+                "Source book per the workbook: pinnacle before 2018-04-01, bet365 after (recorded per row in "
+                "`odds_snapshots.provenance`).", "", _md(pd.DataFrame(art["era_comparisons"]))]
     if art["comparisons"]:
         out += ["", "## Paired bootstrap vs baselines (market-eligible matches, negative = model better)", "",
                 _md(pd.DataFrame(art["comparisons"]))]
@@ -328,13 +360,13 @@ def main(argv: list[str] | None = None) -> int:
 
     print("\n=== make gate ===")
     for c in checks:
-        print(f"[{'PASS' if c.ok else 'FAIL'}] {c.name}: {c.detail}")
+        print(f"[{'PASS' if c.ok else 'FAIL'}]{' (info)' if c.informational else ''} {c.name}: {c.detail}")
         for line in c.info:
             print(f"        (unverified) {line}")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(render_report(checks, art, df, str(path), args.final_eval), encoding="utf-8")
     print(f"\nResults table written to {args.out}")
-    failed = [c.name for c in checks if not c.ok]
+    failed = [c.name for c in checks if not c.ok and not c.informational]
     print("GATE: PASS" if not failed else f"GATE: FAIL ({', '.join(failed)})")
     return 1 if failed else 0
 

@@ -66,3 +66,31 @@ def test_refuses_workbook_without_close_columns(tmp_path):
                  head=["Date", "Kick-off (local)", "Home Team", "Away Team", "Home Odds", "Away Odds"])
     with pytest.raises(ValueError, match="Refusing to guess"):
         read_workbook(path)
+
+
+def test_pre_2013_single_price_columns_are_never_used_and_era_is_recorded(db, tmp_path):
+    head = HEAD + ["Home Odds", "Away Odds"]  # workbook also carries the single-price columns
+    db.add_all([
+        Match(id=10, season=2012, round_number=1, home_team_id=1, away_team_id=3,
+              match_time=datetime(2012, 4, 7, 4, 0), is_final=False, external_id="10"),
+        Match(id=11, season=2017, round_number=1, home_team_id=1, away_team_id=3,
+              match_time=datetime(2017, 4, 7, 4, 0), is_final=False, external_id="11"),
+        Match(id=12, season=2019, round_number=1, home_team_id=1, away_team_id=3,
+              match_time=datetime(2019, 4, 6, 4, 0), is_final=False, external_id="12"),
+        Match(id=13, season=2026, round_number=1, home_team_id=1, away_team_id=3,
+              match_time=datetime(2026, 4, 4, 4, 0), is_final=False, external_id="13"),
+    ])
+    db.commit()
+    rows = [["2012-04-07", "", "Collingwood", "Carlton", None, None, 1.60, 2.40],  # single price only
+            ["2017-04-07", "", "Collingwood", "Carlton", 1.70, 2.20, 1.7, 2.2],
+            ["2019-04-06", "", "Collingwood", "Carlton", 1.80, 2.10, 1.8, 2.1],
+            ["2026-04-04", "", "Collingwood", "Carlton", 1.90, 2.00, 1.9, 2.0]]
+    df, prov = read_workbook(_xlsx(tmp_path, rows, head=head))
+    res = import_odds(db, df, prov)
+    db.commit()
+    assert (res.inserted, res.skipped_bad_odds) == (3, 1)
+    snaps = {s.match_id: s for s in db.query(OddsSnapshot)}
+    assert 10 not in snaps  # 2012: no Close odds -> NULL, single price not used as a fallback
+    assert snaps[11].home_odds == 1.70 and "book=pinnacle" in snaps[11].provenance
+    assert "book=bet365" in snaps[12].provenance
+    assert 13 in snaps  # 2026 odds ARE imported (reachability is guarded downstream)

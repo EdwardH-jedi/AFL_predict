@@ -348,6 +348,12 @@ The results tables (per model and ensemble, per season, plus coverage and weight
   `data/external/afl_odds.xlsx` (git-ignored). Missing or <= 1.0 odds stay NULL. Rows are
   `bookmaker=aussportsbetting`, `snapshot_type=closing`, `provenance` = file name, sha256, columns read and the
   timestamp caveat (migration 0009).
+  Close odds exist from 2013 only; 2009-2012 rows carry only a single "Odds" price, which is deliberately
+  ignored (those matches stay NULL). The source book is Pinnacle before 2018-04-01 and bet365 after (the
+  exact switch day is assumed; `ERA_SWITCH` in the importer), recorded per row as `book=` in `provenance`.
+  The gate reports the ensemble-vs-baseline comparison per era as informational lines (same PASS rule, not
+  part of the verdict) in addition to the overall checks. 2026 odds are imported like any other season but
+  stay behind the holdout guard (see `tests/test_holdout_reachability.py`).
 - **Time-proxy features.** `h2h_games_played` (an all-history count that grows with calendar time) was removed;
   H2H reliability is carried by the L5 rate being NULL below two meetings. A regression test fails if any
   numeric feature correlates with match time (Spearman >= 0.3).

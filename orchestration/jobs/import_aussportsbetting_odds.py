@@ -10,9 +10,10 @@ Import historical closing H2H odds from a MANUALLY downloaded AusSportsBetting A
   snapshot_time  = kickoff - 1 minute. The workbook carries no price timestamp, so this is an
                    ASSUMED closing time; `make gate` therefore reports these rows as unverified.
 
-Odds are read from the "Home/Away Odds Close" columns (never the open/min/max/average ones). If the
-workbook has no Close columns the import refuses rather than guessing which column is the closing
-price. Rows with missing / <= 1.0 odds are skipped (stay NULL). Matches are paired by team and
+Odds are read from the "Home/Away Odds Close" columns only. Close exists from 2013; 2009-2012 rows have
+only the single "Home/Away Odds" columns, which are IGNORED (those matches stay NULL, never a fallback).
+If the workbook has no Close columns the import refuses. Rows with missing / <= 1.0 odds stay NULL.
+provenance also records the source book per row (book=pinnacle before 2018-04-01, else bet365). Matches are paired by team and
 date (+-1 day, local vs UTC). Idempotent.
 
 CLI: python -m orchestration.jobs.import_aussportsbetting_odds [--path PATH] [--dry-run]
@@ -24,7 +25,7 @@ import argparse
 import hashlib
 import sys
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -40,6 +41,13 @@ DEFAULT_PATH = Path("data/external/afl_odds.xlsx")
 BOOKMAKER = "aussportsbetting"
 SNAPSHOT_TYPE = "closing"
 _PRE_KICKOFF = timedelta(minutes=1)
+# Per the workbook owner: the source book is Pinnacle until April 2018, bet365 after. The exact day is
+# not documented; 2018-04-01 is used, so any March-2018 row is labelled pinnacle. Adjust here if known.
+ERA_SWITCH = date(2018, 4, 1)
+
+
+def book_era(d) -> str:
+    return "pinnacle" if d.date() < ERA_SWITCH else "bet365"
 
 
 @dataclass
@@ -70,7 +78,7 @@ def read_workbook(path: Path) -> tuple[pd.DataFrame, str]:
     }).dropna(subset=["date"])
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
     prov = (f"aussportsbetting_xlsx:{Path(path).name}:sha256={digest}:cols=Home Odds Close/Away Odds Close:"
-            "ts=assumed(kickoff-1min)")
+            "single-price cols ignored:ts=assumed(kickoff-1min)")
     return out.reset_index(drop=True), prov
 
 
@@ -104,7 +112,7 @@ def import_odds(db: Session, rows: pd.DataFrame, provenance: str, dry_run: bool 
                 match_id=m.id, bookmaker=BOOKMAKER, home_odds=float(r.home_odds), away_odds=float(r.away_odds),
                 home_implied_prob=round(ph / over, 6), away_implied_prob=round(pa / over, 6),
                 overround=round(over, 6), snapshot_time=m.match_time - _PRE_KICKOFF,
-                snapshot_type=SNAPSHOT_TYPE, provenance=provenance,
+                snapshot_type=SNAPSHOT_TYPE, provenance=f"{provenance}:book={book_era(r.date)}",
             ))
         have.add(m.id)
         res.inserted += 1
