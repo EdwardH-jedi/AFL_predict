@@ -332,3 +332,22 @@ quote, identical for every model. Logistic/XGBoost still impute missing `bm_*` *
 
 The results tables (per model and ensemble, per season, plus coverage and weights) are written to
 `docs/gate_results.md` by a run on real data. A FAIL is a valid result; do not tune thresholds to pass.
+
+### Updates: odds-free components, nested tuning, odds import, time-proxy features
+
+- **Components.** The ensemble backtest uses odds-free Logistic and XGBoost (`models/odds_free.py`, every
+  `bm_*` column stripped), Poisson and Elo. Odds-free models cannot learn the market, so a comparison against
+  the bookmaker measures information the market does not already contain. (Poisson's fallback "scaled" mode
+  reads `bm_home_implied_prob`; it only runs when no score columns exist, which is not the case for the
+  training frames.)
+- **Nested tuning** (`backtesting/nested_tuning.py`). For each test season T, Elo (grid) and XGBoost (Optuna,
+  at most 100 trials, `device=cuda`) are tuned using only seasons < T, with an inner expanding walk-forward
+  scored by Brier and no early stopping on any evaluation fold. The tuned values are listed in the gate
+  report. `elo_tuner` / `xgb_tuner` (global, non-nested) are no longer used by the gate.
+- **Odds import.** `make import-odds` reads the "Home/Away Odds Close" columns of
+  `data/external/afl_odds.xlsx` (git-ignored). Missing or <= 1.0 odds stay NULL. Rows are
+  `bookmaker=aussportsbetting`, `snapshot_type=closing`, `provenance` = file name, sha256, columns read and the
+  timestamp caveat (migration 0009).
+- **Time-proxy features.** `h2h_games_played` (an all-history count that grows with calendar time) was removed;
+  H2H reliability is carried by the L5 rate being NULL below two meetings. A regression test fails if any
+  numeric feature correlates with match time (Spearman >= 0.3).

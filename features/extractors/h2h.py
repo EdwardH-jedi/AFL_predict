@@ -12,8 +12,10 @@ Features produced (per match, from the home team's perspective):
   - h2h_avg_margin_l5:     average point margin for the home team in last 5 meetings
                             positive = home team won by that average margin
                             (None if fewer than 2 prior meetings)
-  - h2h_games_played:      number of prior meetings between these two teams
-                            used as a reliability indicator (low = treat with caution)
+
+  (No meeting-count feature: any all-history or window-fill count grows with calendar time
+  and lets the adversarial gate separate seasons by date alone. Reliability is carried by the
+  rates being None below _MIN_GAMES_FOR_RATE meetings.)
 
 Leakage policy:
   Only completed matches with match_time strictly before the current match
@@ -61,18 +63,14 @@ class H2HExtractor(BaseExtractor):
         history: dict[tuple[int, int], deque[_H2HRecord]] = defaultdict(
             lambda: deque(maxlen=_WINDOW)
         )
-        # (home_team_id, away_team_id) → total games ever played (all history)
-        total_played: dict[tuple[int, int], int] = defaultdict(int)
-
         result: dict[int, dict] = {}
 
         for match in matches:
             pair = (match.home_team_id, match.away_team_id)
             window = history[pair]
-            played = total_played[pair]
 
             # Emit pre-match features
-            result[match.id] = _h2h_features(window, played)
+            result[match.id] = _h2h_features(window)
 
             # Update only for completed matches with scores
             if not match.result or match.home_score is None or match.away_score is None:
@@ -80,25 +78,22 @@ class H2HExtractor(BaseExtractor):
 
             margin = match.home_score - match.away_score
             window.append(_H2HRecord(margin=margin))
-            total_played[pair] += 1
 
         logger.debug(f"H2HExtractor: computed H2H features for {len(result)} matches.")
         return result
 
 
-def _h2h_features(window: deque[_H2HRecord], total_played: int) -> dict:
+def _h2h_features(window: deque[_H2HRecord]) -> dict:
     """Compute H2H features from a (home_team, away_team) pair's deque."""
     n = len(window)
     if n < _MIN_GAMES_FOR_RATE:
         return {
             "h2h_home_win_rate_l5": None,
             "h2h_avg_margin_l5": None,
-            "h2h_games_played": total_played,
         }
     wins = sum(1 for g in window if g.margin > 0)
     avg_margin = sum(g.margin for g in window) / n
     return {
         "h2h_home_win_rate_l5": round(wins / n, 4),
         "h2h_avg_margin_l5": round(avg_margin, 2),
-        "h2h_games_played": total_played,
     }

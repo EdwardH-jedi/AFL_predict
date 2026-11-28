@@ -159,7 +159,7 @@ def _verdict(report: dict[str, Any]) -> tuple[str, list[str]]:
     if odds_cov < 50:
         warnings.append(
             f"Historical odds coverage is {odds_cov:.1f}% — blocks the strongest feature. "
-            "Run backfill_squiggle_odds."
+            "Run `make import-odds` (AusSportsBetting workbook)."
         )
 
     upcoming_gap = report["upcoming"].get("upcoming_without_odds", 0)

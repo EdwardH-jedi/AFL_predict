@@ -61,6 +61,10 @@ _REQUEST_DELAY = 1.2
 
 
 def run(seasons: list[int] | None = None, dry_run: bool = False) -> None:
+    raise RuntimeError(
+        "backfill_squiggle_odds is disabled: Squiggle 'Punters' confidence is not bookmaker odds. "
+        "Use `make import-odds` (AusSportsBetting workbook) instead."
+    )
     target_seasons = seasons or _BACKFILL_SEASONS
     logger.info(
         f"==> backfill_squiggle_odds: starting "

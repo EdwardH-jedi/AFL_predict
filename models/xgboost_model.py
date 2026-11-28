@@ -75,7 +75,9 @@ class XGBoostModel(BaseModel):
         colsample_bytree: float = 0.8,
         early_stopping_rounds: int = 20,
         random_state: int = 42,
+        device: str = "cpu",
     ) -> None:
+        self.device = device  # 'cuda' for the RTX 5080 box
         self.n_estimators = n_estimators
         self.max_depth = max_depth
         self.learning_rate = learning_rate
@@ -128,6 +130,7 @@ class XGBoostModel(BaseModel):
             random_state=self.random_state,
             eval_metric="logloss",
             verbosity=0,
+            device=self.device,
             early_stopping_rounds=self.early_stopping_rounds if eval_set else None,
         )
         fit_kwargs: dict[str, Any] = {}

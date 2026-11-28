@@ -78,3 +78,7 @@ matplotlib>=3.8.0,<4.0.0            # bankroll curve, ROI charts
 # Logging & utilities
 # ---------------------------------------------------------------------------
 loguru>=0.7.0,<1.0.0                # structured logging throughout pipeline
+
+# Nested hyperparameter tuning / odds workbook import
+optuna>=3.6.0,<5.0.0
+openpyxl>=3.1.0,<4.0.0

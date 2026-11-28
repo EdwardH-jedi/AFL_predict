@@ -36,11 +36,11 @@ from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sqlalchemy.orm import Session
 
 from backtesting.ensemble_wf import (
-    default_component_factories,
     ensemble_walk_forward,
     paired_vs_baseline,
     results_table,
 )
+from backtesting.nested_tuning import MAX_TRIALS, NestedTuner
 from config.settings import get_settings
 from db.models.matches import Match
 from db.models.odds_snapshots import OddsSnapshot
@@ -53,7 +53,7 @@ from models.base_model import BaseModel
 # --- Pre-registered thresholds (do not tune after seeing results) -----------------------------
 ADV_AUC_MAX = 0.60          # adversarial AUC above this => train/test are distinguishable
 MIN_ELIGIBLE = 200          # fewer market-eligible matches than this => cannot establish anything
-SYNTHETIC_TS_TYPES = {"historical_consensus"}  # snapshot_time fabricated as kickoff-2h by the backfill
+UNVERIFIED_TS_TYPES = {"historical_consensus", "closing"}  # snapshot_time assumed (kickoff-2h / kickoff-1min), not observed
 
 _ADV_EXCLUDE = {  # identifiers, time proxies, targets and post-match columns are not features
     "match_id", "season", "round_number", "home_team_id", "away_team_id", "match_time",
@@ -116,13 +116,13 @@ def _audit_odds(db: Session, df: pd.DataFrame) -> Check:
     m = rows.merge(snaps, on="match_id", how="left")
     m = m[np.isclose(m["home_odds"].astype(float), m["bm_home_odds"].astype(float), atol=1e-6)
           & (m["snapshot_time"] < m["match_time"])]
-    m["synthetic"] = m["snapshot_type"].isin(SYNTHETIC_TS_TYPES)
+    m["synthetic"] = m["snapshot_type"].isin(UNVERIFIED_TS_TYPES)
     per_match = m.groupby("match_id")["synthetic"].min()  # verified if ANY real-timestamp snapshot matches
     n_ver, n_unv = int((~per_match).sum()), int(per_match.sum())
     n_viol = len(rows) - len(per_match)
     detail = (f"{n_viol} of {len(rows)} odds rows not traceable to a pre-kickoff snapshot; "
               f"{n_ver} verified, {n_unv} unverified-timestamp")
-    info = [f"{n_unv} odds rows rely on synthetic snapshot timestamps (kickoff-2h) - unverified"] if n_unv else []
+    info = [f"{n_unv} odds rows rely on assumed snapshot timestamps (closing = kickoff-1min, or kickoff-2h) - unverified"] if n_unv else []
     return Check("odds_pre_match", n_viol == 0, detail, info)
 
 
@@ -200,7 +200,9 @@ def run_gate(
     db: Session,
     *,
     final_eval: bool = False,
-    factories: dict[str, Callable[[], BaseModel]] | None = None,
+    factories: dict[str, Callable[[], BaseModel]] | Callable | None = None,
+    n_trials: int = MAX_TRIALS,
+    device: str = "cuda",
 ) -> tuple[list[Check], dict]:
     """Run all checks. Returns (checks, artefacts) where artefacts feeds render_report()."""
     checks = audit_feature_timestamps(db, df, final_eval=final_eval)
@@ -213,8 +215,9 @@ def run_gate(
         if not np.isnan(auc) else "insufficient data for adversarial validation",
     ))
 
-    wf = ensemble_walk_forward(df, factories or default_component_factories())
-    art: dict = {"wf": wf, "auc": auc, "coverage": odds_coverage_by_season(df), "comparisons": []}
+    tuner = None if factories is not None else NestedTuner(n_trials=n_trials, device=device)
+    wf = ensemble_walk_forward(df, factories if factories is not None else tuner)
+    art: dict = {"wf": wf, "tuned": tuner.params if tuner else {}, "auc": auc, "coverage": odds_coverage_by_season(df), "comparisons": []}
     if wf.predictions.empty or not wf.predictions["p"].notna().any():
         for n in ("ensemble_vs_elo", "ensemble_vs_bookmaker"):
             checks.append(Check(n, False, "no walk-forward ensemble predictions (insufficient seasons)"))
@@ -274,6 +277,9 @@ def render_report(checks: list[Check], art: dict, df: pd.DataFrame, source: str,
         if wf.weights:
             wdf = pd.DataFrame(wf.weights).T.rename_axis("season").reset_index()
             out += ["", "## Ensemble weights fitted per test season (prior seasons only)", "", _md(wdf)]
+    if art.get("tuned"):
+        out += ["", "## Nested hyperparameters (tuned on seasons <= the listed season only)", ""]
+        out += [f"- <= {s}: `{v}`" for s, v in sorted(art["tuned"].items())]
     if art["comparisons"]:
         out += ["", "## Paired bootstrap vs baselines (market-eligible matches, negative = model better)", "",
                 _md(pd.DataFrame(art["comparisons"]))]
@@ -293,6 +299,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--final-eval", action="store_true", dest="final_eval", help="Unlock the holdout season.")
     p.add_argument("--features", type=Path, default=None, help="Feature parquet (default: latest).")
     p.add_argument("--out", type=Path, default=Path("docs/gate_results.md"))
+    p.add_argument("--trials", type=int, default=MAX_TRIALS, help=f"Optuna trials per fold (max {MAX_TRIALS}).")
+    p.add_argument("--device", default="cuda", help="XGBoost device (cuda|cpu).")
     args = p.parse_args(argv)
 
     path = args.features
@@ -312,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     from db.session import db_session
     try:
         with db_session() as db:
-            checks, art = run_gate(df, db, final_eval=args.final_eval)
+            checks, art = run_gate(df, db, final_eval=args.final_eval, n_trials=args.trials, device=args.device)
     except Exception as exc:  # noqa: BLE001 — a gate that cannot verify must fail closed
         logger.exception("gate crashed")
         print(f"GATE ERROR: {type(exc).__name__}: {exc}")

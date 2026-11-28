@@ -10,6 +10,8 @@ For each test season T (expanding window, as in backtesting.splits):
 Early test seasons with too little prior OOS history are "warm-up": no ensemble forecast is made
 (NaN, listed in result.warmup_seasons) rather than falling back to in-sample fitting.
 
+`factories` is either a fixed dict or a callable train_df -> dict, so hyperparameters can be tuned per
+fold on that fold's training seasons only (backtesting.nested_tuning.NestedTuner).
 Component failures raise; they are never skipped silently.
 Rows where any component forecast is NaN (e.g. Poisson scaled mode without odds) get a NaN
 ensemble forecast and are excluded from scoring.
@@ -33,7 +35,7 @@ from models.base_model import BaseModel
 
 _EPS = 1e-7
 # Mirrors orchestration.jobs.generate_recommendations._CALIBRATED_MODELS
-DEFAULT_CALIBRATED = frozenset({"logistic_baseline", "xgboost"})
+DEFAULT_CALIBRATED = frozenset({"logistic_baseline", "xgboost", "logistic_noodds", "xgboost_noodds"})
 
 
 @dataclass
@@ -45,54 +47,34 @@ class EnsembleWFResult:
     warmup_seasons: list[int] = field(default_factory=list)
 
 
-def default_component_factories() -> dict[str, Callable[[], BaseModel]]:
-    """Production components with tuned params when available (same defaults as run_backtest)."""
-    from pathlib import Path
-
-    from config.settings import get_settings
-    from models.elo_baseline import EloBaseline
-    from models.logistic_baseline import LogisticBaseline
-    from models.poisson_model import PoissonModel
-    from models.xgboost_model import XGBoostModel
-    from orchestration.jobs.run_backtest import _load_json_params
-
-    art = Path(get_settings().model_artifacts_dir)
-    elo = _load_json_params(art / "elo_best_params.json",
-                            {"k_factor": 24.0, "home_advantage": 50.0, "season_regression": 0.70})
-    xgb = _load_json_params(art / "xgb_best_params.json",
-                            {"max_depth": 3, "learning_rate": 0.1, "n_estimators": 200, "subsample": 0.8})
-    return {
-        "logistic_baseline": LogisticBaseline,
-        "xgboost": lambda: XGBoostModel(max_depth=int(xgb["max_depth"]), learning_rate=xgb["learning_rate"],
-                                        n_estimators=int(xgb["n_estimators"]), subsample=xgb["subsample"]),
-        "poisson": PoissonModel,
-        "elo_baseline": lambda: EloBaseline(k_factor=elo["k_factor"], home_advantage=elo["home_advantage"],
-                                            season_regression=elo["season_regression"]),
-    }
-
-
 def ensemble_walk_forward(
     df: pd.DataFrame,
-    factories: dict[str, Callable[[], BaseModel]],
+    factories: dict[str, Callable[[], BaseModel]] | Callable[[pd.DataFrame], dict[str, Callable[[], BaseModel]]],
     min_train_seasons: int = 2,
     min_cal_rows: int = 100,
     calibrated: frozenset[str] | set[str] = DEFAULT_CALIBRATED,
 ) -> EnsembleWFResult:
     settled = df[df["home_win"].notna()].sort_values("match_time", kind="stable").reset_index(drop=True)
     splits = expanding_window_splits(settled, min_train_seasons=min_train_seasons)
-    names = list(factories)
+    names: list[str] | None = None
     oos: list[pd.DataFrame] = []  # raw OOS preds per test season, chronological
     result = EnsembleWFResult(predictions=pd.DataFrame())
     out_rows: list[pd.DataFrame] = []
 
     for train, test in splits:
         season = int(test["season"].iloc[0])
+        # A callable builds the component factories from the training frame only (nested tuning).
+        fold_factories = factories(train) if callable(factories) else factories
+        if names is None:
+            names = list(fold_factories)
+        elif list(fold_factories) != names:
+            raise ValueError("ensemble_wf: component set changed between folds")
         raw = pd.DataFrame({
             "match_id": test["match_id"].to_numpy(), "season": season,
             "match_time": test["match_time"].to_numpy(), "y": test["home_win"].astype(int).to_numpy(),
         })
         for name in names:
-            model = factories[name]()
+            model = fold_factories[name]()
             model.fit(train.drop(columns=["home_win"]), train["home_win"].astype(int))  # raises on failure
             pred = model.predict_proba(test.drop(columns=["home_win"]))
             raw[name] = pred.set_index("match_id")["home_win_prob"].reindex(raw["match_id"]).to_numpy()
