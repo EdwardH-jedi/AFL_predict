@@ -59,7 +59,10 @@ with a null `announced_at` are admitted by the current extractor and have
 unverified pre-match provenance. Walk-forward folds fail closed when any row's
 timestamp is missing or invalid; repair the source timestamps before evaluation.
 
-### Known deviation: historical weather features
+### Known deviation: historical weather features (now gated off)
+
+> Weather is excluded from training/backtest frames by default (`FEATURE_INCLUDE_WEATHER=false`).
+> The note below applies if you turn the flag on.
 
 For settled matches, `weather_*` features come from the Open-Meteo **archive**
 API — i.e. the *observed* conditions at kickoff, not the forecast that would
@@ -292,3 +295,40 @@ TODO: backtesting — Add significance testing (permutation test or bootstrap
 TODO: backtesting — Store calibration bin data in BacktestResult artifact
       so calibration plots can be reproduced from the JSON file.
 ```
+
+
+---
+
+## Ensemble walk-forward and the validity gate (`make gate`)
+
+**Locked holdout.** Season 2026 (`HOLDOUT_SEASON`, config `holdout_season`) is reserved. Training, tuning
+and backtest entry points (`DatasetBuilder.build(for_training=True)`, `train_models`, `elo_tuner`,
+`xgb_tuner`, `run_backtest`, `evaluation.gate`) refuse an explicit request for it and drop it from loaded
+frames unless `--final-eval` is passed. The live serving build (`build_features`) is unaffected. Use
+`--final-eval` once, for the final evaluation only.
+
+**Ensemble walk-forward** (`backtesting/ensemble_wf.py`). For each test season T: every component is fitted
+on seasons < T and predicts T. Isotonic calibrators (logistic, xgboost, as in production) and ensemble
+weights (simplex, minimum Brier) are fitted on the out-of-sample predictions of seasons < T only. Early
+seasons with fewer than 100 prior out-of-sample rows are warm-up and get no ensemble forecast. Component
+failures raise. Known limits: calibrators and weights are fitted on the same prior predictions (mildly
+optimistic weights), and `elo_best_params.json` / `xgb_best_params.json` were tuned on walk-forward folds
+that include the test seasons.
+
+**Missing odds.** Missing bookmaker odds are NULL, never 0.5. `BookmakerBaseline` and Poisson scaled mode
+return NaN; NaN forecasts are excluded from scoring. Market comparisons use only matches with a real
+quote, identical for every model. Logistic/XGBoost still impute missing `bm_*` *input features* internally
+(unchanged model code).
+
+**`make gate`** prints PASS/FAIL and exits non-zero on any FAIL (2 = no data / could not run):
+
+| check | PASS rule (fixed in advance) |
+|---|---|
+| `gated_columns_absent`, `holdout_locked` | no weather columns (flag off); no holdout rows without `--final-eval` |
+| `odds_pre_match` | every odds value in the features traces to a snapshot strictly before kickoff; synthetic-timestamp snapshots are counted and reported as *unverified* |
+| `lineups_announced` | no lineup with NULL `announced_at` (flag on) or announced at/after kickoff reaches the features |
+| `adversarial_validation` | cross-validated AUC of earlier seasons vs the latest season <= 0.60 (ids, season/round, times, scores excluded); the most separable single features are listed |
+| `ensemble_vs_elo`, `ensemble_vs_bookmaker` | paired-bootstrap 95% CI of (ensemble - baseline) per-match Brier and log-loss entirely < 0, on >= 200 market-eligible matches |
+
+The results tables (per model and ensemble, per season, plus coverage and weights) are written to
+`docs/gate_results.md` by a run on real data. A FAIL is a valid result; do not tune thresholds to pass.

@@ -24,6 +24,7 @@ import pandas as pd
 from loguru import logger
 from sqlalchemy.orm import Session
 
+from config.settings import get_settings
 from db.models.matches import Match
 from features.extractors.bookmaker import BookmakerExtractor
 from features.extractors.elo import EloExtractor
@@ -36,6 +37,7 @@ from features.extractors.travel import TravelExtractor
 from features.extractors.venue import VenueExtractor
 from features.extractors.venue_performance import VenuePerformanceExtractor
 from features.extractors.weather import WeatherExtractor
+from features.holdout import enforce_holdout
 from features.validators import check_leakage, check_null_rates, check_ranges
 
 
@@ -46,11 +48,30 @@ class DatasetBuilder:
     Each row = one match. Columns = pre-match features + target variable.
     """
 
-    def __init__(self, db: Session, form_window: int = 10) -> None:
+    def __init__(
+        self,
+        db: Session,
+        form_window: int = 10,
+        include_weather: bool | None = None,
+        include_unannounced_lineups: bool | None = None,
+    ) -> None:
+        cfg = get_settings()
         self._db = db
         self._form_window = form_window
+        # Both default off (config flags): look-ahead weather and unverifiable lineups.
+        self._include_weather = cfg.feature_include_weather if include_weather is None else include_weather
+        self._include_unannounced = (
+            cfg.feature_include_unannounced_lineups
+            if include_unannounced_lineups is None else include_unannounced_lineups
+        )
 
-    def build(self, season: int | None = None) -> pd.DataFrame:
+    def build(
+        self,
+        season: int | None = None,
+        *,
+        for_training: bool = False,
+        final_eval: bool = False,
+    ) -> pd.DataFrame:
         """
         Build the full feature dataset.
 
@@ -58,11 +79,17 @@ class DatasetBuilder:
             season: If provided, restrict to a single season. All historical
                     data is still used to initialise ELO and form state — only
                     the output rows are filtered to the requested season.
+            for_training: True for training/tuning/backtest callers. The locked
+                    holdout season is then refused (explicit request) or dropped
+                    unless final_eval is set. Live serving builds leave this False.
+            final_eval: Unlock the holdout season for a one-shot final evaluation.
 
         Returns:
             DataFrame with one row per match and all feature columns.
         """
         logger.info(f"DatasetBuilder: building features (season filter={season})")
+        if for_training:  # fail before doing any work
+            enforce_holdout(pd.DataFrame(), final_eval, requested_season=season)
 
         # Load ALL matches chronologically to ensure ELO/form state is correct
         all_matches = self._load_matches_sorted()
@@ -81,9 +108,10 @@ class DatasetBuilder:
             VenuePerformanceExtractor(),
             BookmakerExtractor(self._db),             # requires DB
             OddsMovementExtractor(self._db),          # requires DB; after BookmakerExtractor
-            PlayerAvailabilityExtractor(self._db),    # requires DB; player_lineups table
-            WeatherExtractor(self._db),               # requires DB; weather_snapshots table
+            PlayerAvailabilityExtractor(self._db, include_unannounced=self._include_unannounced),
         ]
+        if self._include_weather:  # observed kickoff weather = look-ahead; off by default
+            extractors.append(WeatherExtractor(self._db))
 
         # Start with an empty feature store per match_id
         features: dict[int, dict] = {m.id: {} for m in all_matches}
@@ -148,6 +176,8 @@ class DatasetBuilder:
             logger.warning(f"DatasetBuilder null rate: {issue}")
 
         df = pd.DataFrame(rows)
+        if for_training:
+            df = enforce_holdout(df, final_eval)
         logger.info(
             f"DatasetBuilder: built {len(df)} rows × {len(df.columns)} columns "
             f"(season={season})."

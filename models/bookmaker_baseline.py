@@ -36,7 +36,8 @@ class BookmakerBaseline(BaseModel):
         Return the bookmaker's own implied probabilities.
 
         Requires columns: match_id, bm_home_implied_prob, bm_away_implied_prob
-        Rows with missing odds are filled with 0.5 / 0.5 (no-information prior).
+        Rows with missing odds yield NaN (no market quote exists); callers must
+        exclude them from market-comparison metrics.
         """
         required = {"match_id", "bm_home_implied_prob", "bm_away_implied_prob"}
         missing = required - set(X.columns)
@@ -44,12 +45,12 @@ class BookmakerBaseline(BaseModel):
             raise ValueError(f"BookmakerBaseline: missing columns {missing}")
 
         result = X[["match_id"]].copy()
-        result["home_win_prob"] = X["bm_home_implied_prob"].fillna(0.5)
-        result["away_win_prob"] = X["bm_away_implied_prob"].fillna(0.5)
+        result["home_win_prob"] = X["bm_home_implied_prob"]
+        result["away_win_prob"] = X["bm_away_implied_prob"]
 
         # Sanity check: probs should sum to ~1.0 (they are already normalised)
-        prob_sum = result["home_win_prob"] + result["away_win_prob"]
-        if (prob_sum - 1.0).abs().max() > 0.01:
+        prob_sum = (result["home_win_prob"] + result["away_win_prob"]).dropna()
+        if not prob_sum.empty and (prob_sum - 1.0).abs().max() > 0.01:
             logger.warning("BookmakerBaseline: probabilities do not sum to 1.0 — check inputs.")
 
         return result

@@ -26,6 +26,7 @@ from sklearn.metrics import brier_score_loss
 
 from backtesting.splits import expanding_window_splits
 from config.settings import get_settings
+from features.holdout import add_final_eval_arg, training_frame
 from models.xgboost_model import FEATURE_COLS, XGBoostModel
 
 settings = get_settings()
@@ -44,14 +45,14 @@ SUBSAMPLE_VALUES = [0.7, 0.8, 0.9]
 _TUNE_EARLY_STOPPING = 20
 
 
-def run(last_n_folds: int = 5) -> dict:
+def run(last_n_folds: int = 5, final_eval: bool = False) -> dict:
     """
     Run XGBoost hyperparameter grid search.
 
     Returns:
         Dict with best params suitable for XGBoostModel(**params).
     """
-    df = _load_features()
+    df = _load_features(final_eval)
     if df is None:
         raise RuntimeError("xgb_tuner: no feature parquet found. Run build_features first.")
 
@@ -142,15 +143,16 @@ def run(last_n_folds: int = 5) -> dict:
     return best_params
 
 
-def _load_features() -> pd.DataFrame | None:
+def _load_features(final_eval: bool = False) -> pd.DataFrame | None:
     files = sorted(FEATURES_DIR.glob("features*.parquet"), key=lambda p: p.stat().st_mtime)
     if not files:
         return None
-    return pd.read_parquet(files[-1])
+    return training_frame(pd.read_parquet(files[-1]), final_eval)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--folds", type=int, default=5)
+    add_final_eval_arg(parser)
     args = parser.parse_args()
-    run(last_n_folds=args.folds)
+    run(last_n_folds=args.folds, final_eval=args.final_eval)

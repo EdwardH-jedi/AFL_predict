@@ -129,12 +129,16 @@ class PoissonModel(BaseModel):
         logger.info(f"PoissonModel.fit(): scaled_mode, {len(raw)} samples")
 
     def _predict_scaled_mode(self, X):
+        # Scaled mode is market-derived: no odds -> NaN, never a fabricated 0.5.
         if "bm_home_implied_prob" not in X.columns:
-            return np.full(len(X), 0.5)
-        raw = X["bm_home_implied_prob"].fillna(0.5).values
-        if self._iso is not None:
-            return self._iso.predict(raw)
-        return raw
+            return np.full(len(X), np.nan)
+        raw = X["bm_home_implied_prob"].astype(float).values
+        if self._iso is None:
+            return raw
+        out = np.full(len(raw), np.nan)
+        ok = ~np.isnan(raw)
+        out[ok] = self._iso.predict(raw[ok])
+        return out
 
 
 def _poisson_win_prob(mu_home, mu_away, max_score):

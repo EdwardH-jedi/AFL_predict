@@ -271,3 +271,25 @@ def _fmt(v: float | None) -> float | None:
     if v is None or math.isnan(v):
         return None
     return v
+
+
+def paired_bootstrap_diff(
+    loss_a: Sequence[float],
+    loss_b: Sequence[float],
+    n_iter: int = 2000,
+    seed: int = 42,
+) -> tuple[float, float, float]:
+    """
+    Paired bootstrap of mean(loss_a - loss_b) over the SAME matches.
+
+    Negative = model A has lower loss (better). Returns (mean, ci_low, ci_high), 95%.
+    All-NaN if fewer than 5 pairs.
+    """
+    d = np.asarray(loss_a, dtype=float) - np.asarray(loss_b, dtype=float)
+    n = len(d)
+    if n < 5:
+        return (math.nan, math.nan, math.nan)
+    idx = np.random.default_rng(seed).integers(0, n, size=(n_iter, n))
+    means = d[idx].mean(axis=1)
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    return (float(d.mean()), float(lo), float(hi))

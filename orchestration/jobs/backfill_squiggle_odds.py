@@ -10,9 +10,15 @@ Why Punters?
   (home team win % as seen by the market pre-match).  This is the closest
   proxy to bookmaker implied probability available for historical AFL seasons.
 
-Coverage: 2019–2025 (1,400+ games with verified confidence values).
-Earlier seasons (2015–2018) use the Squiggle model as fallback if Punters
-is unavailable.
+Coverage: whatever Squiggle returns for source 5 from 2012 on — NOT assumed.
+Games with no Punters tip get NO snapshot (odds stay NULL and the match is
+excluded from market-comparison metrics). The Squiggle *model* is never used
+as a stand-in for a bookmaker price. Run `make odds-coverage` for the real
+per-season coverage.
+
+Provenance caveat: Squiggle exposes no price timestamp, so snapshot_time is
+synthetic (kickoff - 2h) and rows are tagged snapshot_type="historical_consensus".
+The `make gate` timestamp audit reports these separately as unverified.
 
 Idempotency: safe to re-run — skips any match that already has a
 squiggle_punters snapshot.
@@ -28,7 +34,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from datetime import UTC, timedelta
+from datetime import UTC, date, timedelta
 
 import httpx
 from loguru import logger
@@ -40,13 +46,11 @@ from db.session import db_session
 _SQUIGGLE_URL = "https://api.squiggle.com.au/"
 _USER_AGENT = "AFL-predict-research/0.1 (personal research; non-commercial)"
 
-# Punters = bookmaker-consensus source on Squiggle (source id 5).
-# Squiggle model (source id 1) used as fallback for seasons with no Punters data.
+# Punters = bookmaker-consensus source on Squiggle (source id 5). No fallback source.
 _PUNTERS_SOURCE_ID = 5
-_SQUIGGLE_SOURCE_ID = 1
 
 _BOOKMAKER_KEY = "squiggle_punters"
-_BACKFILL_SEASONS = list(range(2015, 2026))  # 2015–2025 inclusive
+_BACKFILL_SEASONS = list(range(2012, date.today().year + 1))  # 2012 onward
 
 # Pre-match snapshot offset: store snapshot as 2 hours before match_time
 # so BookmakerExtractor (which requires snapshot_time < match_time) picks it up.
@@ -119,15 +123,7 @@ def _process_season(
         logger.warning(f"backfill_squiggle_odds: no tips returned for {season}")
         return 0, 0, 0
 
-    # Pick Punters where available, fall back to Squiggle model
-    tips_by_game: dict[int, dict] = {}
-    for tip in tips:
-        gid = tip["gameid"]
-        src = tip.get("sourceid")
-        if src == _PUNTERS_SOURCE_ID:
-            tips_by_game[gid] = tip  # Punters wins
-        elif src == _SQUIGGLE_SOURCE_ID and gid not in tips_by_game:
-            tips_by_game[gid] = tip  # Squiggle as fallback
+    tips_by_game: dict[int, dict] = {tip["gameid"]: tip for tip in tips}  # Punters only
 
     inserted = skipped = no_match = 0
 
@@ -214,7 +210,7 @@ def _build_snapshot(match: Match, hconfidence: float) -> OddsSnapshot:
 
 
 def _fetch_tips(season: int) -> list[dict]:
-    """Fetch all tips for a season from Squiggle, both Punters and Squiggle sources."""
+    """Fetch all Punters (bookmaker-consensus) tips for a season from Squiggle."""
     try:
         r = httpx.get(
             _SQUIGGLE_URL,
@@ -225,8 +221,7 @@ def _fetch_tips(season: int) -> list[dict]:
         )
         r.raise_for_status()
         tips = r.json().get("tips", [])
-        # Keep only Punters and Squiggle model sources
-        return [t for t in tips if t.get("sourceid") in (_PUNTERS_SOURCE_ID, _SQUIGGLE_SOURCE_ID)]
+        return [t for t in tips if t.get("sourceid") == _PUNTERS_SOURCE_ID]
     except Exception as exc:
         logger.error(f"backfill_squiggle_odds: failed to fetch {season} tips: {exc}")
         return []
@@ -234,7 +229,7 @@ def _fetch_tips(season: int) -> list[dict]:
 
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Backfill historical AFL odds from Squiggle Punters tips.")
-    p.add_argument("--seasons", nargs="+", type=int, help="Seasons to backfill (default: 2015–2025)")
+    p.add_argument("--seasons", nargs="+", type=int, help="Seasons to backfill (default: 2012–current)")
     p.add_argument("--dry-run", action="store_true", help="Log without writing to DB")
     return p.parse_args()
 

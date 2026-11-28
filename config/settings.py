@@ -123,6 +123,14 @@ class Settings(BaseSettings):
         description="Max hard-dep job failures allowed in last 7 days before readiness is blocked.",
     )
 
+    # --- Backtest validity ---
+    # Locked holdout: training/tuning code may not touch this season without --final-eval.
+    holdout_season: int = Field(default=2026)
+    # Observed kickoff weather is post-bet-time information (look-ahead) -> off for training.
+    feature_include_weather: bool = Field(default=False)
+    # Lineups with announced_at NULL have unverifiable pre-match provenance -> off for training.
+    feature_include_unannounced_lineups: bool = Field(default=False)
+
     # --- Ensemble Weights ---
     # Single source of truth for the production ensemble built in
     # orchestration/jobs/generate_recommendations.py and reported by
