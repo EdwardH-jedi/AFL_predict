@@ -49,18 +49,80 @@ def enforce_holdout(
     return df[keep].copy()
 
 
+# Columns built from odds snapshots of different sources/books. See
+# settings.feature_include_odds_movement for why they are gated.
+ODDS_ARTIFACT_COLUMNS: tuple[str, ...] = (
+    "bm_home_odds_open",
+    "bm_away_odds_open",
+    "bm_home_odds_drift",
+    "bm_away_odds_drift",
+    "bm_line_move",
+    "bm_overround",
+)
+
+
+# Absolute levels that move with the era (league scoring, rating spread). Models use the
+# relative versions (elo_diff, *_avg_margin_l10); the levels stay in the built frame for display
+# and persistence but are dropped from training/tuning/backtest/gate frames.
+ERA_LEVEL_COLUMNS: tuple[str, ...] = (
+    "home_elo_pre",
+    "away_elo_pre",
+    "home_avg_pts_for_l10",
+    "away_avg_pts_for_l10",
+    "home_avg_pts_against_l10",
+    "away_avg_pts_against_l10",
+)
+
+
+def gated_columns(
+    columns,
+    *,
+    include_weather: bool | None = None,
+    include_odds_movement: bool | None = None,
+) -> list[str]:
+    """Return the columns the feature policy keeps out of training/tuning/backtest/gate frames."""
+    cfg = get_settings()
+    if include_weather is None:
+        include_weather = cfg.feature_include_weather
+    if include_odds_movement is None:
+        include_odds_movement = cfg.feature_include_odds_movement
+    gated: list[str] = []
+    for col in columns:
+        if not include_weather and col.startswith("weather_"):
+            gated.append(col)
+        elif not include_odds_movement and col in ODDS_ARTIFACT_COLUMNS:
+            gated.append(col)
+    return gated
+
+
 def drop_gated_columns(df: pd.DataFrame) -> pd.DataFrame:
-    """Drop weather_* columns when the weather flag is off (a stale parquet may still carry them)."""
-    if get_settings().feature_include_weather:
-        return df
-    gated = [c for c in df.columns if c.startswith("weather_")]
+    """Drop gated columns (weather, cross-source odds artifacts); a stale parquet may still carry them."""
+    gated = gated_columns(df.columns)
     if gated:
-        logger.info(f"feature policy: dropped {len(gated)} gated weather columns from loaded frame.")
+        logger.info(f"feature policy: dropped {len(gated)} gated columns from loaded frame: {gated}")
     return df.drop(columns=gated)
+
+
+def drop_burn_in(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop warm-up seasons: their history-based features are still filling in."""
+    last = get_settings().feature_burn_in_last_season
+    if "season" not in df.columns:
+        return df
+    keep = df["season"] > last
+    if not keep.all():
+        logger.info(f"burn-in: dropped {int((~keep).sum())} rows of warm-up seasons <= {last}.")
+    return df[keep].copy()
+
+
+def drop_era_level_columns(df: pd.DataFrame) -> pd.DataFrame:
+    present = [c for c in ERA_LEVEL_COLUMNS if c in df.columns]
+    return df.drop(columns=present) if present else df
 
 
 def training_frame(
     df: pd.DataFrame, final_eval: bool = False, requested_season: int | None = None
 ) -> pd.DataFrame:
-    """Single entry point for training/tuning/backtest loaders: holdout guard + gated columns."""
-    return drop_gated_columns(enforce_holdout(df, final_eval, requested_season))
+    """Single entry point for training/tuning/backtest loaders: holdout guard, warm-up seasons,
+    gated columns and era-level columns."""
+    df = enforce_holdout(df, final_eval, requested_season)
+    return drop_era_level_columns(drop_gated_columns(drop_burn_in(df)))

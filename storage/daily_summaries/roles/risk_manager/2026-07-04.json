@@ -1,0 +1,76 @@
+{
+  "generated_at": "2026-07-04T13:06:26.865076+00:00",
+  "paper_trade_only": true,
+  "max_kelly_fraction": 0.05,
+  "min_edge_threshold": 0.03,
+  "today": {
+    "n": 2,
+    "sides": {
+      "home": 2
+    },
+    "kelly_max": 0.05,
+    "kelly_mean": 0.05,
+    "n_finals": 0,
+    "n_paper": 2,
+    "n_live": 0
+  },
+  "invariant_violations": [],
+  "drawdown": {
+    "n_settled": 11,
+    "cumulative_units": -0.52,
+    "peak_units": 1.8,
+    "current_drawdown_units": 2.32,
+    "max_drawdown_units": 3.92
+  },
+  "readiness": {
+    "available": true,
+    "generated_at": "2026-07-04T13:06:26.857566+00:00",
+    "overall": "not_ready",
+    "checks": [
+      {
+        "name": "sample_size",
+        "status": "fail",
+        "detail": "Only 11/100 settled bets. Insufficient sample.",
+        "value": 11
+      },
+      {
+        "name": "drawdown",
+        "status": "warn",
+        "detail": "No bankroll data. Cannot evaluate drawdown.",
+        "value": null
+      },
+      {
+        "name": "calibration",
+        "status": "warn",
+        "detail": "Only 11 settled predictions for calibration check (need 30+).",
+        "value": 11
+      },
+      {
+        "name": "ingestion_health",
+        "status": "pass",
+        "detail": "No hard-dep job failures in last 7 days.",
+        "value": 0
+      },
+      {
+        "name": "stale_data",
+        "status": "pass",
+        "detail": "No failed/partial daily runs in last 7 days.",
+        "value": 0
+      },
+      {
+        "name": "roi",
+        "status": "pass",
+        "detail": "Paper-trade ROI per unit: -0.0473.",
+        "value": -0.047273
+      },
+      {
+        "name": "critical_todos",
+        "status": "pass",
+        "detail": "No critical TODOs outstanding.",
+        "value": 0
+      }
+    ]
+  },
+  "verdict": "ok",
+  "warnings": []
+}

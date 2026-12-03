@@ -7,93 +7,76 @@ Some AFL matchups are historically lopsided regardless of current form —
 the H2H record captures rivalry dynamics that ELO and rolling form miss.
 
 Features produced (per match, from the home team's perspective):
-  - h2h_home_win_rate_l5:  home team win rate in last 5 meetings vs this away team
-                            (None if fewer than 2 prior meetings)
-  - h2h_avg_margin_l5:     average point margin for the home team in last 5 meetings
-                            positive = home team won by that average margin
-                            (None if fewer than 2 prior meetings)
+  - h2h_home_win_rate: home team's time-decayed win rate against this opponent
+                       (draw = half a win), shrunk toward 0.5
+  - h2h_avg_margin:    home team's time-decayed average points margin against this opponent,
+                       shrunk toward 0
 
-  (No meeting-count feature: any all-history or window-fill count grows with calendar time
-  and lets the adversarial gate separate seasons by date alone. Reliability is carried by the
-  rates being None below _MIN_GAMES_FOR_RATE meetings.)
+Stationarity:
+  Meetings are counted in both directions (either team at home) and weighted by a fixed
+  half-life, with shrinkage toward a prior. A count- or all-history-based rate would grow with
+  calendar time (missing early, extreme early, pulled to the mean later) and act as a season
+  clock; see features/extractors/decay.py. Values are always emitted, never None.
 
 Leakage policy:
-  Only completed matches with match_time strictly before the current match
-  contribute to a team-pair's rolling window.  The window is computed from
-  the ordered match list, which is already sorted chronologically.
-
-Design note:
-  H2H is directional: A vs B and B vs A are tracked separately (reflecting
-  home/away effects) but the L5 window is over whichever team played at home,
-  so flipping home/away does not combine records — each direction uses
-  the last 5 meetings where *that* combination appeared in that order.
-  This is intentional: it captures venue-specific H2H advantage.
+  Only completed matches with match_time strictly before the current match contribute: the
+  features are emitted before the current match is added, over the chronologically sorted list.
 """
 
 from __future__ import annotations
-
-from collections import defaultdict, deque
-from dataclasses import dataclass
 
 from loguru import logger
 
 from db.models.matches import Match
 from features.extractors.base import BaseExtractor
+from features.extractors.decay import DecayedTally
 
-_WINDOW = 5
-_MIN_GAMES_FOR_RATE = 2   # require at least 2 meetings before emitting a rate
-
-
-@dataclass
-class _H2HRecord:
-    """One completed H2H meeting from the home team's perspective."""
-    margin: int   # home_score - away_score; positive = home won
+HALF_LIFE_DAYS = 730.0   # two years: pairs meet ~1-2 times a season
+PRIOR_STRENGTH = 2.0     # pseudo-meetings pulling the rate to 0.5 and the margin to 0
 
 
 class H2HExtractor(BaseExtractor):
     """
     Head-to-head feature extractor.
 
-    Tracks per-(home_team_id, away_team_id) deques and emits win rate and
-    average margin for the last _WINDOW meetings.
+    One decayed tally per unordered team pair, stored from the perspective of the team with the
+    lower id; the home team's view is the stored one or its complement.
     """
 
     def extract(self, matches: list[Match]) -> dict[int, dict]:
-        # (home_team_id, away_team_id) → deque of last _WINDOW H2H records
-        history: dict[tuple[int, int], deque[_H2HRecord]] = defaultdict(
-            lambda: deque(maxlen=_WINDOW)
-        )
+        tallies: dict[tuple[int, int], DecayedTally] = {}
         result: dict[int, dict] = {}
 
         for match in matches:
-            pair = (match.home_team_id, match.away_team_id)
-            window = history[pair]
+            home, away = match.home_team_id, match.away_team_id
+            key = (min(home, away), max(home, away))
+            tally = tallies.get(key)
 
-            # Emit pre-match features
-            result[match.id] = _h2h_features(window)
+            if tally is None:
+                result[match.id] = {"h2h_home_win_rate": 0.5, "h2h_avg_margin": 0.0}
+            else:
+                now = tally.as_of(match.match_time)
+                rate = now.rate(0.5, PRIOR_STRENGTH)
+                margin = now.avg_margin(PRIOR_STRENGTH)
+                if home != key[0]:  # stored view is the away team's
+                    rate, margin = 1.0 - rate, -margin
+                result[match.id] = {
+                    "h2h_home_win_rate": round(rate, 4),
+                    "h2h_avg_margin": round(margin, 2),
+                }
 
-            # Update only for completed matches with scores
             if not match.result or match.home_score is None or match.away_score is None:
                 continue
 
-            margin = match.home_score - match.away_score
-            window.append(_H2HRecord(margin=margin))
+            home_margin = match.home_score - match.away_score
+            home_won = 1.0 if home_margin > 0 else 0.5 if home_margin == 0 else 0.0
+            if home == key[0]:
+                won, margin = home_won, float(home_margin)
+            else:
+                won, margin = 1.0 - home_won, float(-home_margin)
+            if tally is None:
+                tally = tallies[key] = DecayedTally(HALF_LIFE_DAYS)
+            tally.add(match.match_time, won, margin)
 
         logger.debug(f"H2HExtractor: computed H2H features for {len(result)} matches.")
         return result
-
-
-def _h2h_features(window: deque[_H2HRecord]) -> dict:
-    """Compute H2H features from a (home_team, away_team) pair's deque."""
-    n = len(window)
-    if n < _MIN_GAMES_FOR_RATE:
-        return {
-            "h2h_home_win_rate_l5": None,
-            "h2h_avg_margin_l5": None,
-        }
-    wins = sum(1 for g in window if g.margin > 0)
-    avg_margin = sum(g.margin for g in window) / n
-    return {
-        "h2h_home_win_rate_l5": round(wins / n, 4),
-        "h2h_avg_margin_l5": round(avg_margin, 2),
-    }

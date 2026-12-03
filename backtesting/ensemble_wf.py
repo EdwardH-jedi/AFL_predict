@@ -32,6 +32,7 @@ from sklearn.isotonic import IsotonicRegression
 from backtesting.bootstrap import paired_bootstrap_diff
 from backtesting.splits import _assert_no_leakage, expanding_window_splits
 from models.base_model import BaseModel
+from models.calibrated_model import bounded_isotonic
 
 _EPS = 1e-7
 # Mirrors orchestration.jobs.generate_recommendations._CALIBRATED_MODELS
@@ -85,7 +86,7 @@ def ensemble_walk_forward(
         if len(usable) >= min_cal_rows:
             _assert_no_leakage(usable, raw, f"{season} calibration")  # prior OOS strictly before test
             cals = {
-                n: IsotonicRegression(out_of_bounds="clip").fit(usable[n], usable["y"]) if n in calibrated else None
+                n: bounded_isotonic().fit(usable[n], usable["y"]) if n in calibrated else None
                 for n in names
             }
             w = _fit_weights(

@@ -130,6 +130,14 @@ class Settings(BaseSettings):
     feature_include_weather: bool = Field(default=False)
     # Lineups with announced_at NULL have unverifiable pre-match provenance -> off for training.
     feature_include_unannounced_lineups: bool = Field(default=False)
+    # Odds open/drift/line-move and bm_overround compare snapshots from different sources and books
+    # (Squiggle consensus at kickoff-2h vs AusSportsBetting close at kickoff-1min; Pinnacle -> bet365
+    # in 2018), so they encode the data era, not market movement -> off until a real single-book
+    # opening price exists.
+    feature_include_odds_movement: bool = Field(default=False)
+    # Seasons up to and including this one only warm up rating/form/H2H/venue history and are
+    # dropped from training/tuning/backtest/gate frames (closing odds start in 2013).
+    feature_burn_in_last_season: int = Field(default=2012)
 
     # --- Ensemble Weights ---
     # Single source of truth for the production ensemble built in

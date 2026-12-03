@@ -37,6 +37,18 @@ from sklearn.isotonic import IsotonicRegression
 
 from models.base_model import BaseModel
 
+# Isotonic regression is a step function: in the sparse tails a step can be fitted on a handful of
+# matches that all went one way, giving forecasts of exactly 0 or 1. One such "certain" miss costs
+# ~16 nats of log loss. Calibrated output is bounded to the range the market itself quotes
+# (AFL closing implied probabilities 2013-2025 span about 0.04-0.98).
+CALIBRATION_FLOOR = 0.02
+CALIBRATION_CEIL = 0.98
+
+
+def bounded_isotonic() -> IsotonicRegression:
+    """The isotonic calibrator used everywhere (production and walk-forward backtests)."""
+    return IsotonicRegression(out_of_bounds="clip", y_min=CALIBRATION_FLOOR, y_max=CALIBRATION_CEIL)
+
 
 class CalibratedModel(BaseModel):
     """
@@ -81,7 +93,7 @@ class CalibratedModel(BaseModel):
         y_prob = raw_preds["home_win_prob"].values
         y_true = y_cal[mask].astype(int).values
 
-        self._calibrator = IsotonicRegression(out_of_bounds="clip")
+        self._calibrator = bounded_isotonic()
         self._calibrator.fit(y_prob, y_true)
         self._calibrated = True
 
@@ -102,7 +114,8 @@ class CalibratedModel(BaseModel):
             return result
 
         raw_home = result["home_win_prob"].values
-        cal_home = np.clip(self._calibrator.predict(raw_home), 1e-6, 1 - 1e-6)
+        # Clip too: calibrators pickled before the bounds existed are unbounded.
+        cal_home = np.clip(self._calibrator.predict(raw_home), CALIBRATION_FLOOR, CALIBRATION_CEIL)
         result = result.copy()
         result["home_win_prob"] = cal_home.round(6)
         result["away_win_prob"] = (1.0 - cal_home).round(6)

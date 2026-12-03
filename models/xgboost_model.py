@@ -25,9 +25,7 @@ from models.base_model import BaseModel
 FEATURE_COLS = [
     "bm_home_implied_prob",
     "bm_away_implied_prob",
-    "home_elo_pre",
-    "away_elo_pre",
-    "elo_diff",
+    "elo_diff",  # rating levels (home/away_elo_pre) drift with the era; the difference does not
     # Multi-window form
     "home_win_rate_l3",
     "away_win_rate_l3",
@@ -35,15 +33,13 @@ FEATURE_COLS = [
     "away_win_rate_l5",
     "home_win_rate_l10",
     "away_win_rate_l10",
-    "home_avg_pts_for_l10",
-    "away_avg_pts_for_l10",
-    "home_avg_pts_against_l10",
-    "away_avg_pts_against_l10",
+    "home_avg_margin_l10",  # replaces raw points levels, which move with league scoring
+    "away_avg_margin_l10",
     "home_momentum",
     "away_momentum",
     # H2H
-    "h2h_home_win_rate_l5",
-    "h2h_avg_margin_l5",
+    "h2h_home_win_rate",
+    "h2h_avg_margin",
     # Venue performance
     "home_venue_win_rate",
     "away_venue_win_rate",

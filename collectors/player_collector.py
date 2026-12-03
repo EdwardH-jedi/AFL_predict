@@ -16,7 +16,9 @@ Data flow:
     -> upserts into player_lineups table
 
 AFL Tables CSV URL format:
-  https://afltables.com/afl/stats/YEAR_player_stats.txt
+  https://afltables.com/afl/stats/YEAR_stats.txt
+  (per-player-per-game rows; only recent seasons are published, ~2024+;
+  older seasons return 404 and are skipped)
 
 Leakage policy:
   This collector only processes past matches (match already played).
@@ -49,7 +51,24 @@ settings = get_settings()
 
 _AFLTABLES_BASE = "https://afltables.com/afl/stats"
 _USER_AGENT = settings.squiggle_user_agent  # reuse polite user agent
-_CONTRIBUTION_WEIGHT_GOALS = 3  # goals count 3x disposals for contribution score
+_CONTRIBUTION_WEIGHT_GOALS = 3
+
+# AFL Tables two-letter team codes -> canonical (Squiggle) team names.
+_AFLTABLES_TEAM_CODES = {
+    "AD": "Adelaide", "BL": "Brisbane Lions", "CA": "Carlton", "CW": "Collingwood",
+    "ES": "Essendon", "FR": "Fremantle", "GE": "Geelong", "GC": "Gold Coast",
+    "GW": "Greater Western Sydney", "HW": "Hawthorn", "ME": "Melbourne",
+    "NM": "North Melbourne", "PA": "Port Adelaide", "RI": "Richmond",
+    "SK": "St Kilda", "SY": "Sydney", "WC": "West Coast", "WB": "Western Bulldogs",
+}
+
+# Finals labels -> finals week (added to the last home-and-away round).
+_FINALS_WEEK = {"QF": 1, "EF": 1, "SF": 2, "PF": 3, "GF": 4}
+
+
+def _team_from_code(value: str) -> str:
+    value = value.strip()
+    return _AFLTABLES_TEAM_CODES.get(value.upper()) or normalize(value) if value else ""  # goals count 3x disposals for contribution score
 
 
 @dataclass
@@ -92,7 +111,7 @@ class PlayerCollector:
         """
         logger.info(f"PlayerCollector: fetching season {season} stats from AFL Tables...")
 
-        url = f"{_AFLTABLES_BASE}/{season}_player_stats.txt"
+        url = f"{_AFLTABLES_BASE}/{season}_stats.txt"
         try:
             response = httpx.get(
                 url,
@@ -130,8 +149,18 @@ class PlayerCollector:
         """Parse AFL Tables player stats CSV."""
         rows: list[PlayerStatRow] = []
         reader = csv.DictReader(io.StringIO(text))
+        lines = list(reader)
 
-        for line in reader:
+        # Last numeric (home-and-away) round, so finals map to the next rounds
+        # exactly like Squiggle numbers them (e.g. 24 H&A -> finals 25..28).
+        numeric_rounds = [
+            int(r.get("Round", "").strip())
+            for r in lines
+            if r.get("Round", "").strip().isdigit()
+        ]
+        last_ha_round = max(numeric_rounds) if numeric_rounds else 0
+
+        for line in lines:
             try:
                 # AFL Tables CSV columns vary by year; use flexible key lookup
                 def get(*keys: str) -> str:
@@ -147,19 +176,22 @@ class PlayerCollector:
                     except ValueError:
                         return None
 
-                team = normalize(get("Playing for", "Team"))
-                opponent = normalize(get("Opponent", "Opp"))
+                team = _team_from_code(get("Playing for", "Team"))
+                opponent = _team_from_code(get("Opponent", "Opp"))
                 if not team:
                     continue
 
                 # Round: "R1", "R2", "EF", "SF", "PF", "GF" etc.
-                round_str = get("Round", "Rnd", "Round Number")
+                round_str = get("Round", "Rnd", "Round Number").upper()
                 round_num: int | None = None
-                if round_str.startswith("R"):
-                    try:
-                        round_num = int(round_str[1:])
-                    except ValueError:
-                        round_num = None
+                if round_str.isdigit():
+                    round_num = int(round_str)
+                elif round_str.startswith("R") and round_str[1:].isdigit():
+                    round_num = int(round_str[1:])
+                elif round_str in _FINALS_WEEK:
+                    round_num = last_ha_round + _FINALS_WEEK[round_str]
+                elif round_str in ("OR", "OPENING ROUND"):
+                    round_num = 0
 
                 player_id = get("ID", "Player ID", "PlayerID")
                 player_name = get("Player", "Player Name")
@@ -174,9 +206,9 @@ class PlayerCollector:
                     home_away=get("Home/Away", "H/A"),
                     player_external_id=player_id or player_name.replace(" ", "_"),
                     player_name=player_name,
-                    disposals=to_int(get("Disposals", "Dis")),
+                    disposals=to_int(get("Disposals", "Disp", "Dis")),
                     kicks=to_int(get("Kicks", "K")),
-                    handballs=to_int(get("Handballs", "HB")),
+                    handballs=to_int(get("Handballs", "Hand Balls", "HB")),
                     goals=to_int(get("Goals", "G")),
                     behinds=to_int(get("Behinds", "B")),
                 ))

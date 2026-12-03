@@ -37,7 +37,7 @@ from features.extractors.travel import TravelExtractor
 from features.extractors.venue import VenueExtractor
 from features.extractors.venue_performance import VenuePerformanceExtractor
 from features.extractors.weather import WeatherExtractor
-from features.holdout import enforce_holdout
+from features.holdout import ODDS_ARTIFACT_COLUMNS, enforce_holdout
 from features.validators import check_leakage, check_null_rates, check_ranges
 
 
@@ -54,6 +54,7 @@ class DatasetBuilder:
         form_window: int = 10,
         include_weather: bool | None = None,
         include_unannounced_lineups: bool | None = None,
+        include_odds_movement: bool | None = None,
     ) -> None:
         cfg = get_settings()
         self._db = db
@@ -63,6 +64,10 @@ class DatasetBuilder:
         self._include_unannounced = (
             cfg.feature_include_unannounced_lineups
             if include_unannounced_lineups is None else include_unannounced_lineups
+        )
+        # Off by default: cross-source odds open/drift/overround encode the data era (config flag).
+        self._include_odds_movement = (
+            cfg.feature_include_odds_movement if include_odds_movement is None else include_odds_movement
         )
 
     def build(
@@ -107,9 +112,10 @@ class DatasetBuilder:
             VenueExtractor(),
             VenuePerformanceExtractor(),
             BookmakerExtractor(self._db),             # requires DB
-            OddsMovementExtractor(self._db),          # requires DB; after BookmakerExtractor
             PlayerAvailabilityExtractor(self._db, include_unannounced=self._include_unannounced),
         ]
+        if self._include_odds_movement:  # cross-source odds artifacts; off by default
+            extractors.append(OddsMovementExtractor(self._db))
         if self._include_weather:  # observed kickoff weather = look-ahead; off by default
             extractors.append(WeatherExtractor(self._db))
 
@@ -121,6 +127,11 @@ class DatasetBuilder:
             extracted = extractor.extract(all_matches)
             for match_id, row in extracted.items():
                 features[match_id].update(row)
+
+        if not self._include_odds_movement:
+            for row in features.values():
+                for col in ODDS_ARTIFACT_COLUMNS:
+                    row.pop(col, None)
 
         # --- Merge with match metadata and target ---
         rows: list[dict] = []

@@ -31,6 +31,11 @@ from db.models.matches import Match
 from db.models.odds_snapshots import OddsSnapshot
 from features.extractors.base import BaseExtractor
 
+# Sources that are not a bookmaker's price: Squiggle "Punters" is a de-vigged consensus
+# probability (overround 1.0) with an assumed kickoff-2h timestamp. Mixing it with real
+# prices makes bm_* features depend on which source a match happened to get.
+NON_PRICE_BOOKMAKERS: frozenset[str] = frozenset({"squiggle_punters"})
+
 _NULL_FEATURES: dict = {
     "bm_home_odds": None,
     "bm_away_odds": None,
@@ -63,6 +68,7 @@ class BookmakerExtractor(BaseExtractor):
                 self._db.query(OddsSnapshot)
                 .filter(OddsSnapshot.match_id == match.id)
                 .filter(OddsSnapshot.snapshot_time < match.match_time)
+                .filter(OddsSnapshot.bookmaker.notin_(NON_PRICE_BOOKMAKERS))
                 .order_by(OddsSnapshot.snapshot_time.desc())
                 .first()
             )

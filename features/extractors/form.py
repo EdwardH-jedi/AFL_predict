@@ -18,6 +18,8 @@ Features produced:
   - home_win_rate_l10, away_win_rate_l10
   - home_avg_pts_for_l10, away_avg_pts_for_l10
   - home_avg_pts_against_l10, away_avg_pts_against_l10
+  - home_avg_margin_l10, away_avg_margin_l10: average points margin over the last 10
+      (era-stable; the raw points levels move with league scoring and are kept out of training)
 
   Momentum (short-term trend):
   - home_momentum:  home_win_rate_l3 − home_win_rate_l10
@@ -122,6 +124,7 @@ def _form_features(side: str, window: deque[_GameRecord]) -> dict:
             f"{side}_win_rate_l10": None,
             f"{side}_avg_pts_for_l10": None,
             f"{side}_avg_pts_against_l10": None,
+            f"{side}_avg_margin_l10": None,
             f"{side}_momentum": None,
         }
 
@@ -148,5 +151,6 @@ def _form_features(side: str, window: deque[_GameRecord]) -> dict:
         f"{side}_win_rate_l10": wr_l10,
         f"{side}_avg_pts_for_l10": pts_for,
         f"{side}_avg_pts_against_l10": pts_against,
+        f"{side}_avg_margin_l10": round(pts_for - pts_against, 2),
         f"{side}_momentum": momentum,
     }

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AFL Predict 경기장</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a research scoreboard, exact and calm
+   IDEA the ground on match day: oval, stands, and the big scoreboard
+   PICTURE top-down oval with every match of a season seated in the stands, round by round, lit by hit or miss
+   COLOUR mown grass green, white line paint, scoreboard near-black green, one coral for misses
+   TYPE Barlow Condensed for numbers and team names + Noto Sans KR for Korean text
+   LAYOUT laptop: ground left 60%, scoreboard right; phone: title, ground, scoreboard, round list */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a120d);--ink:light-dark(#0d1a12,#e8f0ea);--mut:light-dark(#53625a,#9fb0a5);--line:light-dark(#dbe3de,#22322a);--panel:light-dark(#f3f7f4,#111c16);--grass:#1f6b3a;--grass2:#247a43;--board:#0c1a12;--paint:#f4f7f2;--hit:#e9f5ec;--miss:#ff6b4a;--acc:#1f6b3a;--stand:light-dark(#d9dfdb,#1b2620);--stand2:light-dark(#cfd6d2,#16201b)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.num,.bc{font-family:"Barlow Condensed","Noto Sans KR",sans-serif}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{background:var(--grass);color:#fff;padding-bottom:0}
+header h1{font:800 clamp(30px,4.2vw,46px)/1.08 "Noto Sans KR",sans-serif;letter-spacing:-.02em;margin:0 0 6px;text-wrap:balance}
+header p{margin:0;max-width:62ch;color:#e3f0e7}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(255,255,255,.45);border-radius:999px;padding:3px 12px;font-size:14px;white-space:nowrap}
+.chip.solid{background:#fff;color:var(--grass);border-color:#fff;font-weight:700}
+nav{display:flex;gap:2px;overflow-x:auto;margin-top:18px}
+nav a{flex:none;color:#e3f0e7;text-decoration:none;padding:12px 16px;border-radius:10px 10px 0 0;font-weight:600;font-size:15px;min-height:44px}
+nav a[aria-current=page]{background:var(--bg);color:var(--ink)}
+nav a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #7cc98f;outline-offset:2px}
+section[data-view]{display:none}
+section[data-view].on{display:block}
+h2{font:800 clamp(24px,3vw,32px)/1.15 "Noto Sans KR",sans-serif;letter-spacing:-.02em;margin:0 0 6px;text-wrap:balance}
+h3{font-size:17px;margin:22px 0 8px}
+.lead{color:var(--mut);margin:0 0 16px;max-width:70ch}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}
+select,input{font:16px "Noto Sans KR",sans-serif;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+button{font:600 15px "Noto Sans KR",sans-serif;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--grass);color:#fff;border-color:var(--grass)}
+.g2{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;align-items:start}
+.fig{position:relative;min-height:340px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig.ground{aspect-ratio:1.32/1;min-height:0}
+.board{background:var(--board);color:#f4f7f2;border-radius:14px;padding:18px 18px 14px}
+.board .t{font:600 15px "Noto Sans KR",sans-serif;color:#b9cfc0;margin:0 0 10px}
+.board table{width:100%;border-collapse:collapse}
+.board td,.board th{padding:6px 4px;border-bottom:1px solid #1f3328;text-align:right;white-space:nowrap}
+.board th{font-weight:500;color:#9fbaa8;font-size:13px}
+.board td:first-child,.board th:first-child{text-align:left}
+.board .big{font:700 clamp(40px,5vw,58px)/1 "Barlow Condensed",sans-serif}
+.board .sub{color:#b9cfc0;font-size:14px}
+.rbars{display:flex;align-items:flex-end;gap:2px;height:84px;border-bottom:1px solid #2b4034}
+.rbars span{flex:1;background:#cfe8d6;border-radius:2px 2px 0 0;min-height:2px}
+.rax{display:flex;justify-content:space-between;font-size:13px;color:#9fbaa8;margin-top:3px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;color:var(--mut);margin:8px 0 0}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:-1px;margin-right:5px}
+.rounds{display:flex;gap:6px;overflow-x:auto;padding:4px 0 10px;scroll-snap-type:x proximity}
+.rounds button{flex:none;min-width:52px;scroll-snap-align:start;font-family:"Barlow Condensed","Noto Sans KR",sans-serif;font-size:17px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel)}
+.card .top{display:flex;justify-content:space-between;gap:8px;color:var(--mut);font-size:13px}
+.team{display:flex;align-items:center;justify-content:space-between;gap:8px;font:600 21px/1.25 "Barlow Condensed","Noto Sans KR",sans-serif}
+.team .sw{width:10px;height:22px;border-radius:3px;flex:none}
+.team .nm{display:flex;align-items:center;gap:8px}
+.team.win{font-weight:700}
+.team.lose{color:var(--mut)}
+.pb{display:grid;grid-template-columns:7.6em minmax(0,1fr) 3.2em;gap:8px;align-items:center;font-size:13px;margin-top:5px}
+.pb .bar{height:8px;border-radius:4px;background:var(--line);position:relative;overflow:hidden}
+.pb .bar i{position:absolute;inset:0 auto 0 0;background:var(--grass2);border-radius:4px}
+.pb .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mark{font-weight:700;font-size:13px;white-space:nowrap}
+.mark.ok{color:var(--grass2)}
+.mark.no{color:var(--miss)}
+.scroll{overflow-x:auto}
+table.d{width:100%;border-collapse:collapse;font-size:15px}
+table.d th,table.d td{padding:8px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+table.d th{font-size:13px;color:var(--mut);font-weight:600}
+table.d td.r,table.d th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pass{color:var(--grass2);font-weight:800}
+.fail{color:var(--miss);font-weight:800}
+.note{font-size:14px;color:var(--mut);margin:8px 0 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:12px;margin:0 0 18px}
+.kpi{border-top:3px solid var(--grass);padding:8px 0 0}
+.kpi b{display:block;font:700 clamp(30px,3.6vw,40px)/1.05 "Barlow Condensed",sans-serif}
+.kpi span{font-size:14px;color:var(--mut)}
+.heat td.c{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tip{position:fixed;pointer-events:none;background:var(--board);color:#f4f7f2;border-radius:10px;padding:8px 10px;font-size:14px;line-height:1.4;max-width:260px;z-index:9;display:none;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.holdout{display:inline-block;background:#fff3cd;color:#5a4300;border-radius:8px;padding:2px 10px;font-size:14px;font-weight:600}
+footer{color:var(--mut);font-size:14px}
+svg text{paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+@media(max-width:860px){.g2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table.d{font-size:13px}table.d th,table.d td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mut);text-align:left}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;const h=c.closest('table').tHead;c.dataset.l=h&&h.rows[0].cells[i]?h.rows[0].cells[i].textContent:''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>앙상블은 Elo를 이기지만, 북메이커 종가는 아직 못 이긴다</h1>
+<p id="hsub">2013–2025 시즌 모든 경기를 경기장 관중석에 라운드 순서대로 앉혔다. 점 하나가 한 경기이고, 색은 모델 예측이 맞았는지를 보여준다.</p>
+<div class="chips"><span class="chip solid">PAPER ONLY · 실제 베팅 없음</span><span class="chip">실데이터 · walk-forward 백테스트 재현 예측</span><span class="chip">2026 = 잠긴 홀드아웃 (최종 평가 전)</span><span class="chip" id="gen"></span></div>
+<nav id="nav"><a href="#ground">경기장</a><a href="#accuracy">예측 적중</a><a href="#gate">검증 게이트</a><a href="#record">경기 기록</a><a href="#data">데이터 상태</a><a href="#system">시스템</a></nav>
+</div></header>
+
+<section data-view="ground" class="band"><div class="wrap">
+<div class="ctl"><label for="season" class="bc" style="font-size:18px">시즌</label><select id="season"></select><span id="modelBtns" style="display:flex;gap:6px;flex-wrap:wrap"></span></div>
+<div class="g2">
+<div><div class="fig ground" id="groundFig"></div>
+<div class="legend"><span><i class="dot" style="background:var(--hit);border:1px solid #9ab"></i>예측 적중</span><span><i class="dot" style="background:var(--miss)"></i>빗나감</span><span><i class="dot" style="border:1.5px solid #8a968f"></i>예측 없음·무승부</span><span>안쪽 줄 = 1라운드, 바깥쪽 = 결승</span></div></div>
+<div class="board" id="board"></div>
+</div>
+<h3 id="roundTitle">라운드</h3>
+<div class="rounds" id="rounds"></div>
+<div class="cards" id="cards"></div>
+</div></section>
+
+<section data-view="accuracy" class="band"><div class="wrap">
+<h2 id="accH">예측 적중</h2>
+<p class="lead">walk-forward 백테스트 재현 예측: 각 시즌은 그 이전 시즌으로만 학습한 모델이 예측했다. 북메이커 종가가 있는 경기만 같은 조건으로 비교한다. Brier는 낮을수록 좋고, 동전 던지기는 0.25다.</p>
+<p class="note" id="trialNote" style="margin-top:-8px;margin-bottom:14px"></p>
+<div class="kpis" id="pooledK"></div>
+<div class="g2">
+<div><h3>시즌별 Brier (북메이커 종가가 있는 경기)</h3><div class="fig" id="brierFig" style="min-height:320px"></div><div class="legend" id="brierLeg"></div></div>
+<div><h3>보정 곡선 (예측 확률 vs 실제 홈 승률)</h3><div class="fig" id="calFig" style="min-height:320px"></div><p class="note">대각선에 가까울수록 확률이 정직하다. 점 크기 = 경기 수.</p></div>
+</div>
+<h3>시즌별 적중률과 Brier</h3>
+<div class="scroll"><table class="d stack" id="seasonTbl"></table></div>
+<p class="note">적중률은 무승부와 50% 예측을 뺀 경기 기준이고, 괄호 안이 경기 수다. Brier 열은 북메이커 종가가 있는 경기만으로 계산했다. 앙상블은 첫 시즌들에 보정 이력이 없어 예측하지 않는다(워밍업).</p>
+</div></section>
+
+<section data-view="gate" class="band"><div class="wrap">
+<h2>검증 게이트: Elo 대비 PASS, 북메이커 대비 FAIL</h2>
+<p class="lead" id="gateLead"></p>
+<h3>앙상블 − 기준선, Brier 차이 95% 신뢰구간</h3><div class="fig" id="ciFig" style="min-height:280px;max-width:900px"></div><p class="note">0보다 왼쪽에 구간 전체가 있어야 앙상블이 낫다는 뜻이다(PASS). 북메이커 시대별(Pinnacle 2013–2018.3, bet365 이후) 비교는 참고용이다.</p>
+<h3>체크 목록</h3><div class="scroll"><table class="d stack" id="checkTbl"></table></div>
+<h3>남은 과제</h3>
+<p class="lead">adversarial validation은 아직 FAIL이다(AUC 0.654, 기준 0.6 이하). 누적 이력 피처를 시간 감쇠로 바꾸고 득점·Elo 절대값을 빼서 0.866에서 내려왔고, 남은 차이는 경기장 승률과 이동거리 피처에서 나온다. 앙상블 보정 출력은 [0.02, 0.98]로 제한한다(극단 예측이 log loss를 무너뜨리던 버그 수정). 북메이커 대비 FAIL은 버그가 아니라 연구 결과다.</p>
+</div></section>
+
+<section data-view="record" class="band"><div class="wrap">
+<h2>경기 기록</h2>
+<p class="lead">모든 경기와 예측. 북메이커 = AusSportsBetting 종가의 마진 제거 확률(없으면 비움). 2026은 경기 전에 저장된 실시간 예측만 보여준다.</p>
+<div class="ctl"><select id="rSeason" aria-label="시즌"></select><select id="rTeam" aria-label="팀"></select><select id="rHit" aria-label="결과"><option value="">전체</option><option value="ok">앙상블 적중</option><option value="no">앙상블 빗나감</option></select><input id="rText" placeholder="경기장 검색" aria-label="경기장 검색"></div>
+<p class="note" id="rCount"></p>
+<div class="scroll"><table class="d stack" id="recTbl"></table></div>
+<p style="margin-top:12px"><button id="more">더 보기</button></p>
+<h3>Paper 베팅 기록 (2026)</h3>
+<div class="scroll"><table class="d stack" id="betTbl"></table></div>
+</div></section>
+
+<section data-view="data" class="band"><div class="wrap">
+<h2>배당은 시즌당 약 89%, 선수 데이터는 2024년부터만 있다</h2>
+<p class="lead">시즌별로 경기 중 각 데이터가 있는 비율. 배당은 AusSportsBetting 종가 기준이다. 과거 날씨는 경기 당시 관측값이라 학습에서 제외된다.</p>
+<div class="scroll"><table class="d heat stack" id="covTbl"></table></div>
+</div></section>
+
+<section data-view="system" class="band"><div class="wrap">
+<h2>시스템</h2>
+<p class="lead">로컬 DB 기준. 페이지 데이터는 아래 시각에 만든 스냅샷이다.</p>
+<div class="kpis" id="sysK"></div>
+<div class="g2">
+<div><h3>최근 학습된 모델 (DB model_runs)</h3><div class="scroll"><table class="d stack" id="runTbl"></table></div><p class="note">단일 분할 학습 결과라 walk-forward 수치와 다르다.</p></div>
+<div><h3>잡별 마지막 실행</h3><div class="scroll"><table class="d stack" id="jobTbl"></table></div></div>
+</div>
+</div></section>
+
+<footer class="band"><div class="wrap">AFL Predict · paper-trading 연구 시스템. 리그·구단 로고와 상표는 쓰지 않았다. 팀 색상 칩은 구분용이다.</div></footer>
+<div class="tip" id="tip"></div>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+{
+const D=JSON.parse(document.getElementById('data').textContent);
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'—';
+const f3=v=>v==null?'—':Number(v).toFixed(3);
+const pp=v=>v==null?'':Math.round(v*100)+'%';
+const COL={'Adelaide':'#002b5c','Brisbane Lions':'#7a0019','Carlton':'#0e1e2d','Collingwood':'#222','Essendon':'#cc2031','Fremantle':'#2a0d54','Geelong':'#1c3c63','Gold Coast':'#d93e39','Greater Western Sydney':'#f47920','Hawthorn':'#4d2004','Melbourne':'#0f1131','North Melbourne':'#1a3b8e','Port Adelaide':'#008aab','Richmond':'#ffd200','St Kilda':'#ed1b2f','Sydney':'#ed171f','West Coast':'#062ee2','Western Bulldogs':'#014896'};
+const NAMES={ensemble:'앙상블',elo_baseline:'Elo',bookmaker:'북메이커',xgboost_noodds:'XGBoost',logistic_noodds:'로지스틱',poisson:'Poisson',xgboost:'XGBoost(실시간)',logistic_baseline:'로지스틱(실시간)'};
+const M=D.matches;
+const seasons=[...new Set(M.map(m=>m.s))].sort((a,b)=>a-b);
+$('gen').textContent='데이터 스냅샷 '+D.generated;
+const prob=(m,k)=>k==='bookmaker'?m.bm:m.s===2026?(m.live||{})[k]:(m.wf||{})[k];
+const hitOf=(m,k)=>{const p=prob(m,k);if(p==null||!m.res||m.res==='D'||p===0.5)return null;return (p>0.5)===(m.res==='H')};
+const tip=$('tip');
+const showTip=(e,html)=>{tip.innerHTML=html;tip.style.display='block';const x=Math.min(e.clientX+14,innerWidth-275);tip.style.left=x+'px';tip.style.top=(e.clientY+14)+'px'};
+const hideTip=()=>{tip.style.display='none'};
+
+/* ---------- ground ---------- */
+let S=2025,MK='ensemble',R=null,anim=true;
+const sel=$('season');sel.innerHTML=seasons.map(s=>`<option value="${s}">${s}${s===2026?' (홀드아웃)':''}</option>`).join('');
+const modelsFor=s=>s===2026?D.live_models.filter(k=>M.some(m=>m.s===2026&&m.live&&m.live[k]!=null)).concat(['bookmaker']):['ensemble','elo_baseline','bookmaker'];
+function modelButtons(){const ks=modelsFor(S);if(!ks.includes(MK))MK=ks[0];$('modelBtns').innerHTML=ks.map(k=>`<button data-k="${k}" aria-pressed="${k===MK}">${NAMES[k]||k}</button>`).join('')}
+function rows(){return M.filter(m=>m.s===S).sort((a,b)=>(a.t||'').localeCompare(b.t||''))}
+function roundsOf(list){const by=new Map();list.forEach(m=>{const k=m.rn??0;if(!by.has(k))by.set(k,{rn:k,rl:m.rl,ms:[]});by.get(k).ms.push(m)});return [...by.values()].sort((a,b)=>a.rn-b.rn)}
+const gf=$('groundFig');
+function drawGround(){
+ const W=gf.clientWidth,H=gf.clientHeight;if(!W)return;
+ const cx=W/2,cy=H/2,RX=W*0.47,RY=H*0.47;
+ const list=rows(),rs=roundsOf(list),nR=Math.max(rs.length,1);
+ const fx=RX*0.62,fy=RY*0.62; // boundary
+ const sx=fx/82.5,sy=fy/67.5; // metres -> px (165m x 135m ground)
+ const NB0=Math.max(9,...rs.map(r=>r.ms.length));let g='';
+ g+=`<defs><clipPath id="cp"><ellipse cx="${cx}" cy="${cy}" rx="${fx}" ry="${fy}"/></clipPath><radialGradient id="st" cx="50%" cy="50%" r="50%"><stop offset="60%" stop-color="var(--stand2)"/><stop offset="100%" stop-color="var(--stand)"/></radialGradient></defs>`;
+ g+=`<ellipse cx="${cx}" cy="${cy}" rx="${RX}" ry="${RY}" fill="url(#st)"/>`;
+ for(let b=0;b<NB0;b++){const a=b/NB0*2*Math.PI-Math.PI/2;g+=`<line x1="${cx+Math.cos(a)*fx*1.04}" y1="${cy+Math.sin(a)*fy*1.04}" x2="${cx+Math.cos(a)*RX}" y2="${cy+Math.sin(a)*RY}" stroke="var(--bg)" stroke-width="3" opacity=".7"/>`}
+ g+=`<ellipse cx="${cx}" cy="${cy}" rx="${fx*1.035}" ry="${fy*1.035}" fill="#1a5a31"/>`;
+ g+=`<g clip-path="url(#cp)"><rect x="${cx-fx}" y="${cy-fy}" width="${2*fx}" height="${2*fy}" fill="var(--grass)"/>`;
+ for(let i=-8;i<8;i+=2)g+=`<rect x="${cx+i*fx/8}" y="${cy-fy}" width="${fx/8}" height="${2*fy}" fill="var(--grass2)"/>`;
+ g+='</g>';
+ const P='stroke="var(--paint)" fill="none" stroke-width="1.6" opacity=".92"';
+ g+=`<ellipse cx="${cx}" cy="${cy}" rx="${fx}" ry="${fy}" ${P}/>`;
+ g+=`<rect x="${cx-25*sx}" y="${cy-25*sy}" width="${50*sx}" height="${50*sy}" ${P}/>`;
+ g+=`<ellipse cx="${cx}" cy="${cy}" rx="${5*sx}" ry="${5*sy}" ${P}/><ellipse cx="${cx}" cy="${cy}" rx="${1.5*sx}" ry="${1.5*sy}" ${P}/><line x1="${cx}" y1="${cy-5*sy}" x2="${cx}" y2="${cy+5*sy}" ${P}/>`;
+ for(const d of[-1,1]){const gx=cx+d*fx;
+  g+=`<path d="M${gx} ${cy-50*sy} A${50*sx} ${50*sy} 0 0 ${d>0?0:1} ${gx} ${cy+50*sy}" ${P} clip-path="url(#cp)"/>`;
+  g+=`<rect x="${d>0?gx-9*sx:gx}" y="${cy-3.2*sy}" width="${9*sx}" height="${6.4*sy}" ${P}/>`;
+  for(const o of[-9.6,-3.2,3.2,9.6]){const big=Math.abs(o)<4;g+=`<line x1="${gx}" y1="${cy+o*sy}" x2="${gx+d*(big?7:4.5)}" y2="${cy+o*sy}" stroke="var(--paint)" stroke-width="${big?2.6:1.8}" stroke-linecap="round"/>`}
+ }
+ // stands: rows = rounds, bays = match slots
+ // each bay holds one match slot per round: rounds fill the bay in 3 seats per row, row by row outward
+ const NB=Math.max(9,...rs.map(r=>r.ms.length));const dots=[];const r0=1.085,r1=0.965*RX/fx,cols=3,nRows=Math.ceil(nR/cols),bay=2*Math.PI/NB;
+ rs.forEach((rd,i)=>{const row=Math.floor(i/cols),col=i%cols;const rr=r0+(r1-r0)*(nRows>1?row/(nRows-1):0);
+  rd.ms.forEach((m,j)=>{const a=(j+0.5)*bay-Math.PI/2+(col-(cols-1)/2)*bay*0.26/rr;
+   dots.push({m,x:cx+Math.cos(a)*fx*rr,y:cy+Math.sin(a)*fy*rr,i})})});
+ const dr=Math.max(3,Math.min(7,((RY-fy*r0)/Math.max(nRows,1))*0.46));
+ g+=dots.map((d,ix)=>{const h=hitOf(d.m,MK);const fill=h==null?'none':h?'var(--hit)':'var(--miss)';const st=h==null?'stroke="#8a968f" stroke-width="1.3"':h?'stroke="#6f8a78" stroke-width=".8"':'';
+  const on=R===d.m.rn?'stroke="#111" stroke-width="1.6"':'';
+  return `<circle data-i="${ix}" cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${dr}" fill="${fill}" ${on||st} style="${anim?`opacity:0;animation:pop .25s ease-out ${(d.i*0.045).toFixed(2)}s forwards`:''}"/>`}).join('');
+ g+=`<text x="${cx}" y="${cy+fy*0.86}" text-anchor="middle" font-size="14" fill="var(--paint)" style="stroke:none;font-family:'Barlow Condensed',sans-serif;letter-spacing:.02em">${esc(S)} · ${list.length}경기</text>`;
+ gf.innerHTML=`<svg role="img" aria-label="${esc(S)} 시즌 경기 결과를 관중석 점으로 표시한 경기장"><style>@keyframes pop{to{opacity:1}}</style>${g}</svg>`;
+ anim=false;
+ const svg=gf.querySelector('svg');
+ svg.onmousemove=e=>{const c=e.target.closest('circle[data-i]');if(!c)return hideTip();const m=dots[+c.dataset.i].m;showTip(e,matchTip(m))};
+ svg.onmouseleave=hideTip;
+ svg.onclick=e=>{const c=e.target.closest('circle[data-i]');if(c){R=dots[+c.dataset.i].m.rn;renderRounds();drawGround();$('roundTitle').scrollIntoView({behavior:'smooth',block:'start'})}};
+}
+function matchTip(m){const h=hitOf(m,MK);return `<b>${esc(m.rl||'')} · ${esc(m.t||'')}</b><br>${esc(m.h)} ${m.hs??''} – ${m.as??''} ${esc(m.a)}<br>${esc(m.v||'')}<br>${esc(NAMES[MK]||MK)} 홈 승리 ${pp(prob(m,MK))||'예측 없음'}${h==null?'':h?' · 적중':' · 빗나감'}`}
+function board(){
+ const list=rows(),ks=modelsFor(S);
+ const line=k=>{let n=0,h=0,b=0,bn=0;list.forEach(m=>{const x=hitOf(m,k);if(x!=null){n++;if(x)h++}const p=prob(m,k);if(p!=null&&m.res&&m.res!=='D'){const y=m.res==='H'?1:0;b+=(p-y)**2;bn++}});return {n,h,b:bn?b/bn:null}};
+ const L=ks.map(k=>[k,line(k)]);const main=L.find(x=>x[0]===MK)[1];
+ $('board').innerHTML=`<p class="t">${esc(S)} 시즌 스코어보드${S===2026?' <span class="holdout">잠긴 홀드아웃 — 최종 평가 전</span>':''}</p>
+ <div class="big">${pct(main.h,main.n)}</div><div class="sub">${esc(NAMES[MK]||MK)} 적중률 · ${main.h}/${main.n}경기</div>
+ <table style="margin-top:14px"><thead><tr><th>모델</th><th>적중</th><th>적중률</th><th>Brier</th></tr></thead><tbody>${L.map(([k,v])=>`<tr><td>${esc(NAMES[k]||k)}</td><td class="num">${v.h}/${v.n}</td><td class="num">${pct(v.h,v.n)}</td><td class="num">${f3(v.b)}</td></tr>`).join('')}</tbody></table>
+ <p class="t" style="margin:16px 0 6px">라운드별 ${esc(NAMES[MK]||MK)} 적중률</p><div class="rbars">${roundsOf(list).map(rd=>{let n=0,h=0;rd.ms.forEach(m=>{const x=hitOf(m,MK);if(x!=null){n++;if(x)h++}});return `<span title="${esc(rd.rl||'R'+rd.rn)} ${h}/${n}" style="height:${n?Math.max(4,100*h/n):2}%;${n?'':'background:#2b4034'}"></span>`}).join('')}</div><div class="rax"><span>1R</span><span>결승</span></div>
+ <p class="sub" style="margin-top:10px">${S===2026?'2026은 경기 전에 DB에 저장된 실시간 예측만 집계했다. 재학습 모델 평가가 아니다.':'walk-forward 백테스트 재현 예측. 모델마다 예측한 경기 수가 다르다.'}</p>`}
+function scrollRound(){const b=$('rounds').querySelector('[aria-pressed=true]');if(b)$('rounds').scrollLeft=b.offsetLeft-$('rounds').offsetLeft-8}
+function renderRounds(){
+ const rs=roundsOf(rows());if(R==null||!rs.some(r=>r.rn===R)){const full=rs.filter(r=>r.ms.length>=5);R=(full.length?full[full.length-1]:rs[rs.length-1]||{}).rn??null}
+ $('rounds').innerHTML=rs.map(r=>`<button aria-pressed="${r.rn===R}" data-r="${r.rn}" title="${esc(r.rl||'')}">${r.rn>24&&r.rl?esc(short(r.rl)):'R'+r.rn}</button>`).join('');
+ scrollRound();const rd=rs.find(r=>r.rn===R);$('roundTitle').textContent=rd?`${S} ${rd.rl||'Round '+rd.rn} · ${rd.ms.length}경기`:'라운드';
+ const ks=modelsFor(S);
+ $('cards').innerHTML=rd?rd.ms.map(m=>{const h=hitOf(m,MK);const hw=m.res==='H',aw=m.res==='A';
+  return `<div class="card"><div class="top"><span>${esc(m.t||'')} · ${esc(m.v||'')}</span>${h==null?'':`<span class="mark ${h?'ok':'no'}">${h?'적중':'빗나감'}</span>`}</div>
+  <div class="team ${hw?'win':aw?'lose':''}"><span class="nm"><i class="sw" style="background:${COL[m.h]||'#888'}"></i>${esc(m.h)}</span><span>${m.hs??''}</span></div>
+  <div class="team ${aw?'win':hw?'lose':''}"><span class="nm"><i class="sw" style="background:${COL[m.a]||'#888'}"></i>${esc(m.a)}</span><span>${m.as??''}</span></div>
+  ${ks.map(k=>{const p=prob(m,k);return `<div class="pb"><span>${esc(NAMES[k]||k)}</span><span class="bar">${p==null?'':`<i style="width:${(p*100).toFixed(1)}%"></i>`}</span><span class="v">${p==null?'':pp(p)}</span></div>`}).join('')}
+  <div class="note" style="margin-top:4px">막대 = 홈팀 승리 확률</div></div>`}).join(''):'<p class="note">경기가 없다.</p>';
+}
+const short=l=>({'Wildcard Finals':'WC','Finals Week 1':'F1','Semi-Finals':'SF','Preliminary Finals':'PF','Grand Final':'GF'}[l]||l);
+function renderGround(){modelButtons();board();renderRounds();drawGround()}
+sel.value=S;sel.onchange=()=>{S=+sel.value;R=null;anim=true;renderGround()};
+$('modelBtns').onclick=e=>{const b=e.target.closest('button[data-k]');if(b){MK=b.dataset.k;renderGround()}};
+$('rounds').onclick=e=>{const b=e.target.closest('button[data-r]');if(b){R=+b.dataset.r;renderRounds();drawGround()}};
+const roG=new ResizeObserver(drawGround);roG.observe(gf);
+
+/* ---------- accuracy ---------- */
+const SS=D.seasons;
+const PK=D.pooled;
+$('pooledK').innerHTML=[['ensemble','앙상블'],['elo_baseline','Elo'],['bookmaker','북메이커 종가']].map(([k,n])=>{const v=PK[k];return v?`<div class="kpi"><b>${f3(v.brier)}</b><span>${n} Brier · 적중 ${pct(v.hit,v.nh)} (n=${v.n})</span></div>`:''}).join('');
+const LINES=[['ensemble_elig','앙상블','var(--grass2)',3],['elo_baseline_elig','Elo','#7c8a82',2],['bookmaker','북메이커','var(--miss)',2.4]];
+$('brierLeg').innerHTML=LINES.map(l=>`<span><i class="dot" style="background:${l[2]}"></i>${l[1]}</span>`).join('');
+const bf=$('brierFig');
+function drawBrier(){const W=bf.clientWidth,H=bf.clientHeight;if(!W)return;const ml=44,mr=16,mt=12,mb=30;
+ const xs=SS.map(s=>s.s);const vals=SS.flatMap(s=>LINES.map(l=>s[l[0]]?.brier)).filter(v=>v!=null);
+ const lo=Math.floor(Math.min(...vals)*100)/100-0.005,hi=Math.ceil(Math.max(...vals)*100)/100+0.005;
+ const X=s=>ml+(W-ml-mr)*(xs.length>1?(s-xs[0])/(xs[xs.length-1]-xs[0]):.5),Y=v=>mt+(H-mt-mb)*(1-(v-lo)/(hi-lo));
+ let g='';for(let v=Math.ceil(lo*100)/100;v<=hi;v+=0.01){g+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${ml-6}" y="${Y(v)+4}" text-anchor="end" font-size="13" fill="var(--mut)">${v.toFixed(2)}</text>`}
+ xs.forEach((s,i)=>{if(W<520&&i%2)return;g+=`<text x="${X(s)}" y="${H-8}" text-anchor="middle" font-size="13" fill="var(--mut)">${W<520?"'"+String(s).slice(2):s}</text>`});
+ LINES.forEach(([k,n,c,w])=>{const pts=SS.filter(s=>s[k]).map(s=>[X(s.s),Y(s[k].brier),s]);if(!pts.length)return;
+  g+=`<polyline points="${pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-width="${w}"/>`;
+  g+=pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="${c}"><title>${p[2].s} ${n} Brier ${f3(p[2][k].brier)} (n=${p[2][k].n})</title></circle>`).join('')});
+ bf.innerHTML=`<svg role="img" aria-label="시즌별 Brier">${g}</svg>`}
+new ResizeObserver(drawBrier).observe(bf);
+const cf=$('calFig');
+function drawCal(){const W=cf.clientWidth,H=cf.clientHeight;if(!W)return;const m=36,S2=Math.min(W,H)-m-12,ox=m+(W-m-12-S2)/2,oy=8;
+ const X=v=>ox+S2*v,Y=v=>oy+S2*(1-v);let g=`<rect x="${ox}" y="${oy}" width="${S2}" height="${S2}" fill="none" stroke="var(--line)"/><line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="var(--mut)" stroke-dasharray="4 4"/>`;
+ [0,.5,1].forEach(v=>{g+=`<text x="${X(v)}" y="${oy+S2+18}" text-anchor="middle" font-size="13" fill="var(--mut)">${v*100}%</text><text x="${ox-6}" y="${Y(v)+4}" text-anchor="end" font-size="13" fill="var(--mut)">${v*100}%</text>`});
+ [['ensemble','var(--grass2)'],['elo_baseline','#7c8a82'],['bookmaker','var(--miss)']].forEach(([k,c])=>{const pts=D.calib[k]||[];
+  g+=`<polyline points="${pts.map(p=>X(p.p).toFixed(1)+','+Y(p.o).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-width="2"/>`;
+  g+=pts.map(p=>`<circle cx="${X(p.p)}" cy="${Y(p.o)}" r="${2.5+Math.sqrt(p.n)/4}" fill="${c}" fill-opacity=".75"><title>${NAMES[k]} 예측 ${pp(p.p)} → 실제 ${pp(p.o)} (n=${p.n})</title></circle>`).join('')});
+ cf.innerHTML=`<svg role="img" aria-label="보정 곡선">${g}</svg>`}
+new ResizeObserver(drawCal).observe(cf);
+const cell=v=>v?`${pct(v.hit,v.nh)} <span style="color:var(--mut)">(${v.nh})</span>`:'—';
+$('seasonTbl').innerHTML=`<thead><tr><th>시즌</th><th class="r">앙상블 적중</th><th class="r">Elo 적중</th><th class="r">북메이커 적중</th><th class="r">앙상블 Brier</th><th class="r">Elo Brier</th><th class="r">북메이커 Brier</th></tr></thead><tbody>${SS.slice().reverse().map(s=>`<tr><td>${s.s}</td><td class="r">${cell(s.ensemble)}</td><td class="r">${cell(s.elo_baseline)}</td><td class="r">${cell(s.bookmaker)}</td><td class="r">${f3(s.ensemble_elig?.brier)}</td><td class="r">${f3(s.elo_baseline_elig?.brier)}</td><td class="r">${f3(s.bookmaker?.brier)}</td></tr>`).join('')}</tbody>`;
+
+{const P=D.pooled,e=P.ensemble,o=P.elo_baseline,b=P.bookmaker;if(e&&o&&b){$('accH').textContent=`같은 ${e.n}경기에서 Brier: 앙상블 ${f3(e.brier)}, Elo ${f3(o.brier)}, 북메이커 종가 ${f3(b.brier)}`}}
+$('trialNote').textContent=D.trials<100?`앙상블의 XGBoost 튜닝은 시간 때문에 Optuna ${D.trials}회로 재현했다(PC 게이트는 100회). 그래서 앙상블 수치는 게이트 화면의 값과 조금 다를 수 있다. Elo와 북메이커 수치는 영향이 없다.`:'';
+/* ---------- gate ---------- */
+const main=D.checks.filter(c=>!c.info);
+$('gateLead').textContent=`게이트 실행 ${D.gate_generated||''} (Edward PC). 필수 체크 ${main.length}개 중 ${main.filter(c=>c.ok).length}개 PASS. 기준은 결과를 보기 전에 고정했다.`;
+$('checkTbl').innerHTML=`<thead><tr><th>체크</th><th>결과</th><th>내용</th></tr></thead><tbody>${D.checks.map(c=>`<tr><td>${esc(c.name)}${c.info?' <span style="color:var(--mut)">(참고)</span>':''}</td><td class="${c.ok?'pass':'fail'}">${c.ok?'PASS':'FAIL'}</td><td style="font-size:14px">${esc(c.detail)}</td></tr>`).join('')}</tbody>`;
+const ci=$('ciFig');
+function drawCI(){const W=ci.clientWidth,H=ci.clientHeight;if(!W)return;const L=D.cis;const lab=W<520?110:190,mr=20,mt=10,mb=30;
+ const lo=Math.min(-0.02,...L.map(c=>c.lo)),hi=Math.max(0.03,...L.map(c=>c.hi));const X=v=>lab+(W-lab-mr)*(v-lo)/(hi-lo);const rh=(H-mt-mb)/Math.max(L.length,1);
+ let g=`<line x1="${X(0)}" x2="${X(0)}" y1="${mt}" y2="${H-mb}" stroke="var(--ink)" stroke-width="1.2"/>`;
+ [-0.02,0,0.02,0.04].filter(v=>v>=lo&&v<=hi).forEach(v=>g+=`<text x="${X(v)}" y="${H-8}" text-anchor="middle" font-size="13" fill="var(--mut)">${v>0?'+':''}${v.toFixed(2)}</text>`);
+ L.forEach((c,i)=>{const y=mt+rh*(i+.5);const ok=c.hi<0;const col=ok?'var(--grass2)':'var(--miss)';const name=c.name.replace('ensemble_vs_','vs ').replace('elo','Elo').replace('bookmaker','북메이커');
+  g+=`<text x="${lab-8}" y="${y+4}" text-anchor="end" font-size="13" fill="var(--ink)">${esc(name)}</text><line x1="${X(c.lo)}" x2="${X(c.hi)}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="3"/><circle cx="${X(c.d)}" cy="${y}" r="5" fill="${col}"><title>${esc(c.name)} n=${c.n} ΔBrier ${c.d} [${c.lo}, ${c.hi}]</title></circle>`});
+ ci.innerHTML=`<svg role="img" aria-label="Brier 차이 신뢰구간">${g}</svg>`}
+new ResizeObserver(drawCI).observe(ci);
+
+/* ---------- record ---------- */
+const teams=[...new Set(M.flatMap(m=>[m.h,m.a]).filter(Boolean))].sort();
+$('rSeason').innerHTML='<option value="">전체 시즌</option>'+seasons.slice().reverse().map(s=>`<option>${s}</option>`).join('');
+$('rTeam').innerHTML='<option value="">전체 팀</option>'+teams.map(t=>`<option>${esc(t)}</option>`).join('');
+let lim=100;
+function renderRec(){const s=$('rSeason').value,t=$('rTeam').value,h=$('rHit').value,x=$('rText').value.trim().toLowerCase();
+ const L=M.filter(m=>m.res&&(!s||m.s==+s)&&(!t||m.h===t||m.a===t)&&(!x||(m.v||'').toLowerCase().includes(x))&&(!h||(()=>{const v=hitOf(m,m.s===2026?'xgboost':'ensemble');return h==='ok'?v===true:v===false})())).sort((a,b)=>(b.t||'').localeCompare(a.t||''));
+ $('rCount').textContent=`${L.length}경기`;
+ $('recTbl').innerHTML=`<thead><tr><th>일시</th><th>라운드</th><th>홈</th><th class="r">점수</th><th>원정</th><th class="r">북메이커</th><th class="r">앙상블·실시간</th><th class="r">Elo</th><th>판정</th></tr></thead><tbody>${L.slice(0,lim).map(m=>{const k=m.s===2026?'xgboost':'ensemble';const v=hitOf(m,k);const ep=prob(m,k);
+  return `<tr><td>${esc(m.t)}</td><td>${esc(m.rl||'')}</td><td>${esc(m.h)}</td><td class="r">${m.hs}–${m.as}</td><td>${esc(m.a)}</td><td class="r">${pp(m.bm)}</td><td class="r">${pp(ep)}${m.s===2026&&ep!=null?' <span style="color:var(--mut)">실시간</span>':''}</td><td class="r">${pp(prob(m,'elo_baseline'))}</td><td>${v==null?'':`<span class="mark ${v?'ok':'no'}">${v?'적중':'빗나감'}</span>`}</td></tr>`}).join('')}</tbody>`;
+ $('more').style.display=L.length>lim?'':'none'}
+['rSeason','rTeam','rHit'].forEach(id=>$(id).onchange=()=>{lim=100;renderRec()});$('rText').oninput=()=>{lim=100;renderRec()};$('more').onclick=()=>{lim+=200;renderRec()};
+const byId=new Map(M.map(m=>[m.id,m]));
+$('betTbl').innerHTML=`<thead><tr><th>정산</th><th>경기</th><th>선택</th><th class="r">배당</th><th>결과</th><th class="r">손익(유닛)</th></tr></thead><tbody>${D.bets.map(b=>{const m=byId.get(b.match_id)||{};return `<tr><td>${esc(String(b.settled_at||'').slice(0,10))}</td><td>${esc(m.h||'')} vs ${esc(m.a||'')}</td><td>${b.bet_side==='home'?'홈':'원정'}</td><td class="r">${(+b.recommended_odds).toFixed(2)}</td><td>${b.won?'<span class="mark ok">승</span>':'<span class="mark no">패</span>'}</td><td class="r">${(+b.profit_loss_units).toFixed(2)}</td></tr>`}).join('')}<tr><td colspan="6" style="color:var(--mut)">합계 ${D.bets.length}건 · ${D.bets.filter(b=>b.won).length}승 · ${D.bets.reduce((a,b)=>a+(+b.profit_loss_units),0).toFixed(2)}유닛 · 표본 부족(n&lt;30)</td></tr></tbody>`;
+
+/* ---------- data & system ---------- */
+const shade=(a,n)=>{const r=n?a/n:0;return `background:color-mix(in srgb,var(--grass2) ${Math.round(r*55)}%,transparent);${r>0.5?'color:#fff':''}`};
+$('covTbl').innerHTML=`<thead><tr><th>시즌</th><th class="r">경기</th><th class="r">결과</th><th class="r">날씨</th><th class="r">배당(종가)</th><th class="r">선수 스탯</th></tr></thead><tbody>${D.coverage.map(c=>`<tr><td>${c.s}${c.s===2026?' (홀드아웃)':''}</td><td class="c">${c.matches}</td>${['results','weather','odds','players'].map(k=>`<td class="c" style="${shade(c[k],c.matches)}">${c[k]} · ${pct(c[k],c.matches)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+$('sysK').innerHTML=Object.entries(D.counts).map(([k,v])=>`<div class="kpi"><b>${v.toLocaleString()}</b><span>${esc(k)}</span></div>`).join('');
+$('runTbl').innerHTML=`<thead><tr><th>모델</th><th class="r">Brier</th><th class="r">정확도</th><th>학습 시즌</th><th>완료</th></tr></thead><tbody>${D.runs.map(r=>`<tr><td>${esc(r.model_name)}</td><td class="r">${f3(r.brier_score)}</td><td class="r">${r.accuracy==null?'—':(r.accuracy*100).toFixed(1)+'%'}</td><td>${r.train_from_season??''}${r.train_to_season?'–'+r.train_to_season:''}</td><td>${esc(String(r.completed_at||'').slice(0,10))}</td></tr>`).join('')}</tbody>`;
+$('jobTbl').innerHTML=`<thead><tr><th>잡</th><th>상태</th><th>마지막 실행 (UTC)</th></tr></thead><tbody>${D.jobs.slice(0,14).map(j=>`<tr><td>${esc(j.job_name)}</td><td>${esc(j.status)}</td><td>${esc(String(j.last||'').slice(0,16))}</td></tr>`).join('')}</tbody>`;
+
+/* ---------- routing ---------- */
+const VIEWS=['ground','accuracy','gate','record','data','system'];
+function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'ground';
+ document.querySelectorAll('section[data-view]').forEach(s=>s.classList.toggle('on',s.dataset.view===v));
+ document.querySelectorAll('#nav a').forEach(a=>{if(a.getAttribute('href')==='#'+v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+ if(v==='record')renderRec();
+ if(v==='ground')requestAnimationFrame(scrollRound);
+ requestAnimationFrame(()=>{drawGround();drawBrier();drawCal();drawCI()})}
+addEventListener('hashchange',route);
+renderGround();route();
+}
+</script>
+</body>
+</html>

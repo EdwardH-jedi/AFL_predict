@@ -48,7 +48,7 @@ from db.models.odds_snapshots import OddsSnapshot
 from db.models.player_lineups import PlayerLineup
 from evaluation.odds_coverage import odds_coverage_by_season
 from features.extractors.player_availability import PlayerAvailabilityExtractor
-from features.holdout import HOLDOUT_SEASON, training_frame
+from features.holdout import HOLDOUT_SEASON, gated_columns, training_frame
 from models.base_model import BaseModel
 
 # --- Pre-registered thresholds (do not tune after seeing results) -----------------------------
@@ -90,9 +90,9 @@ def audit_feature_timestamps(
     )
     checks: list[Check] = []
 
-    gated = [] if include_weather else [c for c in df.columns if c.startswith("weather_")]
+    gated = gated_columns(df.columns, include_weather=include_weather)
     checks.append(Check("gated_columns_absent", not gated,
-                        f"{len(gated)} gated weather columns present" if gated else "no gated columns present"))
+                        f"{len(gated)} gated columns present: {gated}" if gated else "no gated columns present"))
 
     held = 0 if final_eval or "season" not in df else int((df["season"] == HOLDOUT_SEASON).sum())
     checks.append(Check("holdout_locked", held == 0, f"{held} rows from locked season {HOLDOUT_SEASON}"))

@@ -53,8 +53,13 @@ class Evaluator:
         Returns:
             EvalResult with computed metrics.
         """
-        # Drop any rows where actuals is NaN (matches not yet played)
-        mask = actuals.notna()
+        # Drop rows where actuals is NaN (matches not yet played) and rows with no forecast:
+        # a market-derived model has none where no bookmaker quote exists (never imputed).
+        has_forecast = predictions_df["home_win_prob"].notna()
+        n_no_forecast = int((actuals.notna() & ~has_forecast).sum())
+        if n_no_forecast:
+            logger.info(f"Evaluator: {model_name} has no forecast for {n_no_forecast} settled matches; excluded.")
+        mask = actuals.notna() & has_forecast
         y_true = actuals[mask].astype(int)
         y_prob = predictions_df.loc[mask, "home_win_prob"]
 

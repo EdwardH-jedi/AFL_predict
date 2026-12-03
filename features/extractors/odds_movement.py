@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 from db.models.matches import Match
 from db.models.odds_snapshots import OddsSnapshot
 from features.extractors.base import BaseExtractor
+from features.extractors.bookmaker import NON_PRICE_BOOKMAKERS
 
 # Threshold below which odds movement is considered "stable" (2%)
 _MOVE_THRESHOLD = 0.02
@@ -72,6 +73,7 @@ class OddsMovementExtractor(BaseExtractor):
                 self._db.query(OddsSnapshot)
                 .filter(OddsSnapshot.match_id == match.id)
                 .filter(OddsSnapshot.snapshot_time < match.match_time)
+                .filter(OddsSnapshot.bookmaker.notin_(NON_PRICE_BOOKMAKERS))
                 .order_by(OddsSnapshot.snapshot_time.asc())
                 .all()
             )
@@ -79,6 +81,11 @@ class OddsMovementExtractor(BaseExtractor):
             if not snapshots:
                 result[match.id] = dict(_NULL_FEATURES)
                 continue
+
+            # Movement is only meaningful within ONE book: comparing two sources measures their
+            # margin/method difference, not market movement. Use the latest snapshot's book.
+            book = snapshots[-1].bookmaker
+            snapshots = [s for s in snapshots if s.bookmaker == book]
 
             opening = snapshots[0]
             latest = snapshots[-1]
@@ -94,13 +101,13 @@ class OddsMovementExtractor(BaseExtractor):
                 continue
 
             if len(snapshots) == 1:
-                # Only one snapshot — cannot compute movement
+                # Only one snapshot — movement is unknown, not zero
                 single_snapshot += 1
                 result[match.id] = {
                     "bm_home_odds_open": round(open_home, 4),
                     "bm_away_odds_open": round(open_away, 4),
-                    "bm_home_odds_drift": 0.0,
-                    "bm_away_odds_drift": 0.0,
+                    "bm_home_odds_drift": None,
+                    "bm_away_odds_drift": None,
                     "bm_line_move": "unknown",
                 }
                 continue
