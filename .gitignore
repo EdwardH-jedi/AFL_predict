@@ -31,8 +31,12 @@ dist/
 build/
 *.egg-info/
 
-# Claude Code local settings
-.claude/
+# Claude Code local settings. Everything under .claude/ stays local except the
+# shared AI-workflow judge(s) listed below (see docs/ai-workflow-adaptation.md).
+.claude/*
+!.claude/agents/
+.claude/agents/*
+!.claude/agents/backtest-judge.md
 
 # Accidental root artifacts (T6 item 3): pip output files from unquoted `>=`
 # specifiers in PowerShell, and a root-level local tool settings file
@@ -51,3 +55,6 @@ logs/*
 
 # third-party downloaded datasets (licensing; provenance recorded in odds_snapshots.provenance)
 data/external/
+
+# AI workflow court output (verdicts, escalations) — never committed
+.court/
