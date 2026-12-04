@@ -205,3 +205,69 @@ disagree, `ops/orchestration_24_7.md` wins.
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |------|----------|------|------|
 | 2026-07-04 | 하네스 컨텍스트 등록 (에이전트 5종은 기존재) + 듀얼 머신 운영 섹션 추가 | CLAUDE.md, ops/orchestration_24_7.md | 하네스 드리프트 해소, RX6600 24h 운영 기준 수립 |
+
+<!-- ai-workflow:start -->
+## AI workflow (AI_WORKFLOW.md v1, profile §8.3)
+
+Full adaptation notes: `docs/ai-workflow-adaptation.md`. Roles: Opus implements,
+Codex (`codex exec`) reviews diffs, Gemini (`agy`) researches and takes
+`lane: gemini` tasks only. Lanes are fixed in todo.md; never re-route. Judges see
+only the task line, the diff, screenshots and refs. Verdicts go to
+`.court/verdicts/` (gitignored). Edward approves every merge to main.
+
+## Checks
+Run from the repo root (Python 3.11 venv). On Windows use the `python -m` forms;
+`make` may not be installed.
+- `python -m pytest tests/ -q` — whole suite, ~15 s, no DB or network needed
+  (CI env: `APP_ENV=development API_SECRET_KEY=ci-test-secret DB_URL=sqlite:///:memory: MPLBACKEND=Agg`)
+- `python -m ruff check . --ignore E501` — blocking lint, same as CI
+- `python -m ruff check . --exit-zero --statistics` — E501 debt report, non-blocking
+- `python -m evaluation.gate --device cuda` — validity gate → `docs/gate_results.md`.
+  Needs the features parquet in `storage/`; RTX 5080 PC only. Never pass
+  `--final-eval` without Edward.
+- `python tools/experiments/feature_ablation.py <features.parquet> --device cuda` — feature-group ablation, PC only
+- `python -m orchestration.jobs.train_models` — training, PC only
+
+## Screens
+- Quant dashboard, standalone: `python generate_predictions_json.py && python serve.py`,
+  screenshot `http://localhost:8080/` with Playwright at 1440×900 and 390×844.
+- Quant dashboard, full stack: `python -m uvicorn api.main:app --port 8000`,
+  then `http://localhost:8000/static/quant-dashboard/index.html`.
+- Public results page: `tools/web/build_page.py` (see `tools/web/README.md`).
+
+## Recordings
+- None required today. When the AFL-ground dashboard gets animation (match
+  records building up), record the load and one round update with Playwright
+  video for `judge-3-motion`.
+
+## Screen rubric
+1. Every number on screen traces to `predictions.json` or a `/dashboard/*`
+   endpoint; dummy data is labelled as dummy.
+2. Accuracy / Brier / log loss panels show the baseline (Elo, bookmaker) next to
+   the model; no accuracy number without its sample size.
+3. Paper-trading status is visible; nothing reads as a live-bet instruction.
+4. Probabilities shown as %, consistent decimals; team names match the AFL list.
+5. Readable at 390 px wide; no horizontal scroll.
+
+## Design refs
+- `~/Desktop/Design-Reference-Library` via `ref-curator` (3–5 refs) for the
+  planned AFL-ground dashboard. Existing handoff: `static/quant-dashboard/`.
+
+## High-risk paths
+- `db/migrations/**`, `db/models/**`, `alembic.ini` — Postgres/SQLite schema
+- `features/holdout.py`, anything that unlocks the 2026 holdout, `--final-eval`
+- `evaluation/gate.py` thresholds (changing the judge's own bar)
+- `config/settings.py` secrets handling, `.env*`, Discord/odds API keys
+- any code that could place a real bet or contact a sportsbook account
+- deleting `data/`, `storage/` or model artifacts; git history rewrites
+
+## Extra judges
+- `backtest-judge` (`.claude/agents/backtest-judge.md`) — the **one** model
+  critic. Mandatory on any task touching `features/`, `backtesting/`, `models/`,
+  `evaluation/gate.py`, `orchestration/jobs/train_models.py`, splits, training,
+  calibration or ensemble weights (these tasks are risk mid or higher).
+  Leakage → ESCALATE; worse metric than the previous gate → FIX.
+- Codex j2 brief must include: "Look for future leakage: features for match t
+  using data at or after t's kickoff, unshifted rolling windows, fits on the test
+  fold, random splits."
+<!-- ai-workflow:end -->
