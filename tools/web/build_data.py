@@ -14,7 +14,7 @@ import json
 import re
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -56,7 +56,7 @@ def r3(x):
 
 
 def local(ts):
-    dt = datetime.fromisoformat(str(ts)).replace(tzinfo=timezone.utc).astimezone(SYD)
+    dt = datetime.fromisoformat(str(ts)).replace(tzinfo=UTC).astimezone(SYD)
     return dt.strftime("%Y-%m-%d %H:%M")
 
 

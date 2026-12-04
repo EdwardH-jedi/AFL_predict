@@ -1,5 +1,6 @@
 """Assemble the page: template.html + data.json -> afl_ground.html (data embedded as JSON)."""
 import sys
+
 tpl, data, out = sys.argv[1:4]
 js = open(data, encoding="utf-8").read().replace("</", "<\\/")
 html = open(tpl, encoding="utf-8").read().replace("/*DATA*/", js)
