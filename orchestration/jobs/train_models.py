@@ -36,6 +36,7 @@ CLI usage:
     python -m orchestration.jobs.train_models
 """
 
+import argparse
 import json
 import sys
 import time
@@ -55,6 +56,7 @@ from db.models.model_runs import ModelRun
 from db.models.pipeline_runs import PipelineRun
 from db.session import db_session
 from evaluation.evaluator import Evaluator
+from features.holdout import add_final_eval_arg, training_frame
 from models.bookmaker_baseline import BookmakerBaseline
 from models.calibrated_model import CalibratedModel
 from models.elo_baseline import EloBaseline
@@ -99,13 +101,13 @@ def _save_artifact_for_run(model, run_id: int, ts: datetime) -> Path | None:
         return None
 
 
-def run() -> None:
+def run(final_eval: bool = False) -> None:
     """Train all baseline models using the latest temporal split and record results."""
     start = time.monotonic()
     logger.info("==> train_models: starting")
     ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
 
-    df = _load_latest_features()
+    df = _load_latest_features(final_eval)
     if df is None or df.empty:
         logger.error("train_models: no feature data available. Run build_features first.")
         return
@@ -412,18 +414,21 @@ def _load_json_params(path: Path, label: str) -> dict | None:
     return None
 
 
-def _load_latest_features() -> pd.DataFrame | None:
+def _load_latest_features(final_eval: bool = False) -> pd.DataFrame | None:
     """Load the most recently created features parquet file."""
     files = sorted(FEATURES_DIR.glob("features*.parquet"), key=lambda p: p.stat().st_mtime)
     if not files:
         return None
     path = files[-1]
     logger.info(f"train_models: loading features from {path}")
-    return pd.read_parquet(path)
+    return training_frame(pd.read_parquet(path), final_eval)
 
 
 if __name__ == "__main__":
+    _p = argparse.ArgumentParser(description="Train baseline models.")
+    add_final_eval_arg(_p)
+    _args = _p.parse_args()
     try:
-        run()
+        run(final_eval=_args.final_eval)
     except Exception:
         sys.exit(1)

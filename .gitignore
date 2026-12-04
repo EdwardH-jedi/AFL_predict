@@ -48,3 +48,6 @@ static/quant-dashboard/predictions.json
 logs/*
 !logs/.gitkeep
 *.log
+
+# third-party downloaded datasets (licensing; provenance recorded in odds_snapshots.provenance)
+data/external/

@@ -110,9 +110,11 @@ def compute_metrics(
     n_total = len(predictions_df)
 
     # --- Probability metrics on settled matches only ---
-    settled_mask = actuals.notna()
-    y_true = actuals[settled_mask].astype(int).values
-    y_prob = predictions_df.loc[settled_mask.values, "home_win_prob"].values
+    # A NaN probability means "no forecast" (e.g. bookmaker has no odds): exclude, never impute.
+    all_prob = predictions_df["home_win_prob"].to_numpy(dtype=float)
+    settled_mask = actuals.notna().to_numpy() & ~np.isnan(all_prob)
+    y_true = actuals.to_numpy()[settled_mask].astype(int)
+    y_prob = all_prob[settled_mask]
     n_settled = int(settled_mask.sum())
 
     if n_settled < 2:

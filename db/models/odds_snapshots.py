@@ -32,6 +32,10 @@ class OddsSnapshot(Base):
     # 'opening' | 'closing' | 'scheduled' — type of snapshot
     snapshot_type: Mapped[str] = mapped_column(String(20), nullable=False, default="scheduled")
 
+    # Where the price came from, e.g. "aussportsbetting_xlsx:afl_odds.xlsx:sha256=ab12..:cols=Close".
+    # NULL for live-collected snapshots.
+    provenance: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     # Relationships

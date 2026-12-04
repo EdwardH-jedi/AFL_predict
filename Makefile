@@ -1,4 +1,4 @@
-.PHONY: help install serve pipeline pipeline-cron test test-fast lint format migrate db-init build-features backtest train-models freshness-check daily-summary readiness today-summary notify clv fetch-weather fetch-player-stats
+.PHONY: help install serve pipeline pipeline-cron test test-fast lint format migrate db-init build-features backtest train-models freshness-check daily-summary readiness today-summary notify clv fetch-weather fetch-player-stats gate odds-coverage import-odds
 
 help:
 	@echo ""
@@ -12,6 +12,9 @@ help:
 	@echo "  build-features   Build pre-match feature matrix (--season --no-db)"
 	@echo "  backtest         Run walk-forward backtest (--mode --min-train-seasons)"
 	@echo "  train-models     Train baseline models on temporal split"
+	@echo "  gate             Validity gate: leakage audit, adversarial AUC, ensemble vs Elo/bookmaker (ARGS=--final-eval to unlock 2026)"
+	@echo "  import-odds      Import data/external/afl_odds.xlsx (AusSportsBetting closing odds)"
+	@echo "  odds-coverage    Bookmaker-odds coverage per season"
 	@echo "  test             Run test suite"
 	@echo "  test-fast        Run tests excluding slow integration tests"
 	@echo "  lint             Run ruff linter"
@@ -60,6 +63,15 @@ build-features:
 
 backtest:
 	python -m orchestration.jobs.run_backtest $(ARGS)
+
+gate:
+	python -m evaluation.gate $(ARGS)
+
+import-odds:
+	python -m orchestration.jobs.import_aussportsbetting_odds $(ARGS)
+
+odds-coverage:
+	python -m evaluation.odds_coverage $(ARGS)
 
 train-models:
 	python -m orchestration.jobs.train_models $(ARGS)

@@ -15,8 +15,9 @@ Features produced:
 
 Leakage policy:
   PlayerLineup.announced_at is checked: we only use lineups announced before
-  match_time.  If announced_at is NULL (historical data from AFL Tables), the
-  lineup is treated as always available (historical, not a future leak).
+  match_time.  If announced_at is NULL (historical data from AFL Tables) the
+  lineup is EXCLUDED unless include_unannounced=True (config flag, default off):
+  its pre-match availability cannot be verified.
   If no lineup exists, defaults of 1.0 / 0 / 0 are used so downstream models
   are not disrupted by missing data.
 
@@ -51,8 +52,10 @@ class PlayerAvailabilityExtractor(BaseExtractor):
     Requires a SQLAlchemy Session to query the player_lineups table.
     """
 
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, include_unannounced: bool = False) -> None:
         self._db = db
+        # shortcut: NULL announced_at rows are unverifiable; admit only on explicit opt-in.
+        self._include_unannounced = include_unannounced
 
     def extract(self, matches: list[Match]) -> dict[int, dict]:
         result: dict[int, dict] = {}
@@ -100,8 +103,8 @@ class PlayerAvailabilityExtractor(BaseExtractor):
         """
         Fetch the pre-match lineup for a team, respecting leakage policy.
 
-        If announced_at is NULL (historical data), always include it.
-        If announced_at is set, only include if announced_at < match_time.
+        announced_at must be set and < match_time. NULL announced_at (historical
+        data with unverifiable provenance) is admitted only if include_unannounced.
         """
         query = (
             self._db.query(PlayerLineup)
@@ -113,12 +116,13 @@ class PlayerAvailabilityExtractor(BaseExtractor):
         if match_time is not None:
             # Include rows where announced_at is NULL (historical) OR before match_time
             from sqlalchemy import or_
+            announced = PlayerLineup.announced_at < match_time
             query = query.filter(
-                or_(
-                    PlayerLineup.announced_at.is_(None),
-                    PlayerLineup.announced_at < match_time,
-                )
+                or_(PlayerLineup.announced_at.is_(None), announced)
+                if self._include_unannounced else announced
             )
+        elif not self._include_unannounced:
+            query = query.filter(PlayerLineup.announced_at.isnot(None))
 
         return query.first()
 

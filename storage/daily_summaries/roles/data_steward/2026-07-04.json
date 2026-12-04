@@ -1,0 +1,99 @@
+{
+  "generated_at": "2026-07-04T13:06:26.454019+00:00",
+  "odds": {
+    "settled_total": 2389,
+    "settled_with_odds": 1855,
+    "settled_without_odds": 534,
+    "coverage_pct": 77.65,
+    "by_season": {
+      "2015": {
+        "total": 206,
+        "covered": 0,
+        "missing": 206
+      },
+      "2016": {
+        "total": 207,
+        "covered": 0,
+        "missing": 207
+      },
+      "2017": {
+        "total": 207,
+        "covered": 207,
+        "missing": 0
+      },
+      "2018": {
+        "total": 207,
+        "covered": 207,
+        "missing": 0
+      },
+      "2019": {
+        "total": 207,
+        "covered": 207,
+        "missing": 0
+      },
+      "2020": {
+        "total": 162,
+        "covered": 162,
+        "missing": 0
+      },
+      "2021": {
+        "total": 207,
+        "covered": 207,
+        "missing": 0
+      },
+      "2022": {
+        "total": 207,
+        "covered": 207,
+        "missing": 0
+      },
+      "2023": {
+        "total": 216,
+        "covered": 216,
+        "missing": 0
+      },
+      "2024": {
+        "total": 212,
+        "covered": 212,
+        "missing": 0
+      },
+      "2025": {
+        "total": 214,
+        "covered": 214,
+        "missing": 0
+      },
+      "2026": {
+        "total": 137,
+        "covered": 16,
+        "missing": 121
+      }
+    }
+  },
+  "player_lineups": {
+    "available": true,
+    "settled_total": 2389,
+    "settled_with_lineups": 0,
+    "coverage_pct": 0.0
+  },
+  "weather": {
+    "available": true,
+    "settled_total": 2389,
+    "settled_with_weather": 2256,
+    "coverage_pct": 94.43
+  },
+  "upcoming": {
+    "upcoming_total": 65,
+    "upcoming_without_odds": 63,
+    "example_match_ids": [
+      2392,
+      2393,
+      2394,
+      2395,
+      2396
+    ]
+  },
+  "verdict": "warn",
+  "warnings": [
+    "63 upcoming match(es) have no odds yet.",
+    "player_lineups coverage is 0.0% \u2014 effectively unused."
+  ]
+}

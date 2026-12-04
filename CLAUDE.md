@@ -163,6 +163,8 @@ resolve are emitted as `null` or zero so the dashboard still renders.
 | `make readiness` | Evaluate the live-readiness gate |
 | `make clv` | Print CLV summary across settled bets |
 | `make notify` | Send today's value picks to the Discord webhook |
+| `make gate` | Validity gate (leakage audit, adversarial AUC, ensemble vs Elo/bookmaker) -> `docs/gate_results.md`; `ARGS=--final-eval` unlocks the 2026 holdout |
+| `make odds-coverage` | Bookmaker-odds coverage per season |
 | `make test` | Run pytest |
 | `make lint` | `ruff check .` |
 

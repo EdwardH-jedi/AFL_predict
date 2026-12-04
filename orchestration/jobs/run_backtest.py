@@ -30,6 +30,7 @@ from loguru import logger
 
 from backtesting.runner import BacktestRunner
 from config.settings import get_settings
+from features.holdout import add_final_eval_arg, training_frame
 from models.bookmaker_baseline import BookmakerBaseline
 from models.elo_baseline import EloBaseline
 from models.logistic_baseline import LogisticBaseline
@@ -46,6 +47,7 @@ def run(
     min_train_seasons: int = 2,
     edge_threshold: float = 0.03,
     max_kelly_fraction: float | None = None,
+    final_eval: bool = False,
 ) -> None:
     """
     Run the full walk-forward backtest for all baseline models.
@@ -67,7 +69,7 @@ def run(
     if max_kelly_fraction is None:
         max_kelly_fraction = settings.max_kelly_fraction
 
-    df = _load_latest_features()
+    df = _load_latest_features(final_eval)
     if df is None or df.empty:
         logger.error("run_backtest: no feature data. Run build_features first.")
         return
@@ -148,7 +150,7 @@ def _load_json_params(path: Path, defaults: dict) -> dict:
         return defaults
 
 
-def _load_latest_features():
+def _load_latest_features(final_eval: bool = False):
     """Load the most recently written features parquet file."""
     import pandas as pd
     files = sorted(FEATURES_DIR.glob("features*.parquet"), key=lambda p: p.stat().st_mtime)
@@ -157,7 +159,7 @@ def _load_latest_features():
         return None
     path = files[-1]
     logger.info(f"run_backtest: loading features from {path}")
-    df = pd.read_parquet(path)
+    df = training_frame(pd.read_parquet(path), final_eval)
     logger.info(f"run_backtest: loaded {len(df)} rows × {len(df.columns)} columns")
     return df
 
@@ -185,6 +187,7 @@ def _parse_args() -> argparse.Namespace:
         dest="max_kelly_fraction",
         help="Kelly fraction cap. Defaults to settings.max_kelly_fraction (0.05)."
     )
+    add_final_eval_arg(p)
     return p.parse_args()
 
 
@@ -196,6 +199,7 @@ if __name__ == "__main__":
             min_train_seasons=args.min_train_seasons,
             edge_threshold=args.edge_threshold,
             max_kelly_fraction=args.max_kelly_fraction,
+            final_eval=args.final_eval,
         )
     except Exception:
         logger.exception("run_backtest: unhandled error")

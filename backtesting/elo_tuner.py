@@ -27,6 +27,7 @@ from sklearn.metrics import brier_score_loss
 
 from backtesting.splits import expanding_window_splits
 from config.settings import get_settings
+from features.holdout import add_final_eval_arg, training_frame
 from models.elo_baseline import EloBaseline
 
 settings = get_settings()
@@ -41,7 +42,7 @@ HA_VALUES = [30.0, 40.0, 50.0, 60.0]
 REGRESSION_VALUES = [0.65, 0.70, 0.75, 0.80]
 
 
-def run(last_n_folds: int | None = None) -> dict:
+def run(last_n_folds: int | None = None, final_eval: bool = False) -> dict:
     """
     Run the grid search and save best params.
 
@@ -51,7 +52,7 @@ def run(last_n_folds: int | None = None) -> dict:
     Returns:
         Dict with best params: {"k_factor", "home_advantage", "season_regression"}
     """
-    df = _load_features()
+    df = _load_features(final_eval)
     if df is None:
         raise RuntimeError("elo_tuner: no feature parquet found. Run build_features first.")
 
@@ -122,15 +123,16 @@ def run(last_n_folds: int | None = None) -> dict:
     return best
 
 
-def _load_features() -> pd.DataFrame | None:
+def _load_features(final_eval: bool = False) -> pd.DataFrame | None:
     files = sorted(FEATURES_DIR.glob("features*.parquet"), key=lambda p: p.stat().st_mtime)
     if not files:
         return None
-    return pd.read_parquet(files[-1])
+    return training_frame(pd.read_parquet(files[-1]), final_eval)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--folds", type=int, default=None, help="Limit to last N folds")
+    add_final_eval_arg(parser)
     args = parser.parse_args()
-    run(last_n_folds=args.folds)
+    run(last_n_folds=args.folds, final_eval=args.final_eval)
