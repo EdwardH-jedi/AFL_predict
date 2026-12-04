@@ -17,6 +17,10 @@ from models.base_model import BaseModel
 _SCORE_COLS = {"home_score", "away_score"}
 _MAX_SCORE = 200
 
+# Score-mode GLM covariates: era-neutral strength signals only (no absolute scoring/Elo levels,
+# which drift by era). Missing covariates are filled with the training mean.
+GLM_FEATURES = ["elo_diff", "home_avg_margin_l10", "away_avg_margin_l10", "is_final"]
+
 FEATURE_COLS_SCALED = [
     "bm_home_implied_prob", "elo_diff",
     "home_win_rate_l10", "away_win_rate_l10",
@@ -36,6 +40,12 @@ class PoissonModel(BaseModel):
         self._iso: IsotonicRegression | None = None
         self._home_mean: float = 90.0
         self._away_mean: float = 85.0
+        self._glm_features: list[str] = ["is_final"]
+        self._glm_fill: dict[str, float] = {}
+        # AFL scores are heavily overdispersed (margin sd ~35-40 pts vs ~13 under Poisson), so
+        # the win probability uses the GLM means with the empirical residual sd of the margin.
+        # None = legacy pure-Poisson convolution (pickles saved before this field existed).
+        self._margin_sd: float | None = None
 
     def fit(self, X: pd.DataFrame, y: pd.Series) -> None:
         has_scores = _SCORE_COLS.issubset(X.columns) and X["home_score"].notna().sum() > 50
@@ -59,7 +69,9 @@ class PoissonModel(BaseModel):
         with open(path, "wb") as f:
             pickle.dump({"mode": self._mode, "home_model": self._home_model,
                          "away_model": self._away_model, "iso": self._iso,
-                         "home_mean": self._home_mean, "away_mean": self._away_mean}, f)
+                         "home_mean": self._home_mean, "away_mean": self._away_mean,
+                         "glm_features": self._glm_features, "glm_fill": self._glm_fill,
+                         "margin_sd": self._margin_sd}, f)
         logger.info(f"PoissonModel saved to {path}")
         return path
 
@@ -73,20 +85,31 @@ class PoissonModel(BaseModel):
         self._iso = data["iso"]
         self._home_mean = data["home_mean"]
         self._away_mean = data["away_mean"]
+        # Pickles from before the covariate GLM used intercept + is_final only.
+        self._glm_features = data.get("glm_features", ["is_final"])
+        self._glm_fill = data.get("glm_fill", {})
+        self._margin_sd = data.get("margin_sd")
 
     def metadata(self) -> dict[str, Any]:
-        return {**super().metadata(), "mode": self._mode, "max_score": self.max_score}
+        return {**super().metadata(), "mode": self._mode, "max_score": self.max_score,
+                "glm_features": self._glm_features}
+
+    def _design(self, X: pd.DataFrame) -> np.ndarray:
+        cols = [np.ones(len(X))]
+        for c in self._glm_features:
+            v = X[c].astype(float) if c in X.columns else pd.Series(np.nan, index=X.index)
+            cols.append(v.fillna(self._glm_fill.get(c, 0.0)).to_numpy())
+        return np.column_stack(cols)
 
     def _fit_score_mode(self, X, y):
         import statsmodels.api as sm
         mask = X["home_score"].notna() & X["away_score"].notna() & y.notna()
         Xm = X[mask].copy()
-        intercept = np.ones(len(Xm))
-        if "is_final" in Xm.columns:
-            is_final = Xm["is_final"].astype(float).values
-        else:
-            is_final = np.zeros(len(Xm))
-        Xf = np.column_stack([intercept, is_final])
+        # constant covariates (is_final in a fold without finals) would make the design singular
+        self._glm_features = [c for c in GLM_FEATURES
+                              if c in Xm.columns and Xm[c].astype(float).nunique(dropna=True) > 1]
+        self._glm_fill = {c: float(Xm[c].astype(float).mean()) for c in self._glm_features}
+        Xf = self._design(Xm)
         try:
             self._home_model = sm.GLM(Xm["home_score"].astype(float).values, Xf,
                                       family=sm.families.Poisson()).fit(disp=False)
@@ -94,8 +117,12 @@ class PoissonModel(BaseModel):
                                       family=sm.families.Poisson()).fit(disp=False)
             self._home_mean = float(Xm["home_score"].mean())
             self._away_mean = float(Xm["away_score"].mean())
+            resid = (Xm["home_score"] - Xm["away_score"]).astype(float).to_numpy() - (
+                self._home_model.predict(Xf) - self._away_model.predict(Xf))
+            self._margin_sd = float(max(np.std(resid, ddof=len(self._glm_features) + 1), 1.0))
             self._mode = "score"
-            logger.info(f"PoissonModel.fit(): score_mode on {mask.sum()} matches")
+            logger.info(f"PoissonModel.fit(): score_mode on {mask.sum()} matches, "
+                        f"covariates={self._glm_features}, margin_sd={self._margin_sd:.1f}")
         except Exception as exc:
             logger.warning(f"PoissonModel: score GLM failed ({exc}), falling back to scaled_mode.")
             self._fit_scaled_mode(X, y)
@@ -103,13 +130,12 @@ class PoissonModel(BaseModel):
     def _predict_score_mode(self, X):
         if self._home_model is None:
             return np.full(len(X), 0.5)
-        if "is_final" in X.columns:
-            is_final = X["is_final"].astype(float).values
-        else:
-            is_final = np.zeros(len(X))
-        Xf = np.column_stack([np.ones(len(X)), is_final])
+        Xf = self._design(X)
         mu_home = np.maximum(self._home_model.predict(Xf), 1.0)
         mu_away = np.maximum(self._away_model.predict(Xf), 1.0)
+        if self._margin_sd is not None:
+            from scipy.stats import norm
+            return norm.cdf((mu_home - mu_away) / self._margin_sd)
         return np.array([
             _poisson_win_prob(mh, ma, self.max_score)
             for mh, ma in zip(mu_home, mu_away)
