@@ -4,6 +4,9 @@ Machine: cloud container (Linux), not Edward's MacBook or RTX 5080 PC   Tools fo
 Tool availability above is for the cloud session that did this adaptation. **Re-check on the MacBook and the PC**
 (`claude --version`, `codex --version`, `agy --version`) and update this line. Missing tools were not worked around.
 
+Court (judges) runs on: **MacBook** (Edward, 2026-12-04). It has no AFL data and no GPU, so gate / ablation /
+training run on the RTX 5080 PC and the judges read the committed `docs/gate_results.md`.
+
 Adapted on 2026-12-04 on branch `chore/ai-workflow-adaptation`, stacked on `feat/era-features-calibration` (PR #9).
 
 ## Checks (verified by running once)
@@ -62,19 +65,26 @@ Adapted on 2026-12-04 on branch `chore/ai-workflow-adaptation`, stacked on `feat
 - **`.claude/` was fully gitignored.** `.gitignore` now ignores `.claude/*` except `.claude/agents/backtest-judge.md`,
   so the judge is shared across machines while local settings and the five existing role agents stay local. `.court/`
   added to `.gitignore`.
-- **Existing role harness.** `CLAUDE.md` already has a 5-agent role harness (data-steward, feature-engineer,
-  model-engineer, risk-manager, quant-reviewer) that delegates implementation to sub-agents and gives quant-reviewer
-  "independent evaluation authority". That conflicts with §1.2 (Opus main session implements) and with "one model
-  critic". Left unchanged pending Edward's call (question 1).
+- **Existing role harness retired.** `CLAUDE.md` had a 5-agent role harness (data-steward, feature-engineer,
+  model-engineer, risk-manager, quant-reviewer) that delegated implementation to sub-agents. Edward chose to merge them:
+  their review duties (leakage, calibration/CLV/bootstrap CIs, odds coverage, paper-trade and staking rules) are now
+  checks 1–6 of `backtest-judge`; implementation goes to the Opus main session (§1.2). The nightly audit jobs in
+  `orchestration/jobs/roles/*.py` are product code and keep running; their artifacts are supporting evidence for the
+  judge. The old agent files were local only (gitignored), so delete them on each machine:
+  `.claude/agents/{data-steward,feature-engineer,model-engineer,risk-manager,quant-reviewer}.md`.
 - **Windows.** The training PC uses PowerShell, where `make` may be missing; checks are listed as `python -m ...`.
 
-## Questions for Edward (max 5)
-1. The existing 5 role agents: retire them, keep them as helpers the Opus session may call, or fold quant-reviewer into
-   `backtest-judge` so there is truly one model critic?
-2. Should the naive home-team baseline and accuracy be added to `evaluation/gate.py` (a mid-risk task with
-   backtest-judge), so the judge doesn't compute them ad hoc?
-3. Is `feat/valid-ensemble-backtest` safe to delete now that PR #9 contains it, and should the profile's "current focus"
-   become PR #9's branch?
-4. Where does the court run for this repo: the MacBook (no data, no GPU → judge can only review diffs and tests) or the
-   PC (can run the gate)? This decides whether "missing gate output" is FIX or routine.
-5. Should `.claude/agents/` be tracked in git in full (including the 5 role agents), or only the judge as now?
+## Decisions (2026-12-04)
+1. Role agents → merged into `backtest-judge` (Edward).
+2. Naive home-team baseline + accuracy in `evaluation/gate.py` → yes, as a follow-up task, not in this PR (product
+   code): `- [ ] T1 Add naive home-team baseline and accuracy rows to the validity gate (risk: mid, lane: opus) — done when: docs/gate_results.md shows ensemble vs home-baseline dBrier/dLogLoss with 95% CIs and accuracy for ensemble, Elo, bookmaker, home-baseline; tests/test_gate_run.py covers the new rows.`
+   Until then the judge computes them ad hoc (claude's call, Edward delegated).
+3. `feat/valid-ensemble-backtest` → delete the remote branch after PR #9 merges; every commit on it is already in
+   PR #9's branch (checked with `git merge-base --is-ancestor`). Edward's PC still has it checked out locally; switch
+   that clone to `main` after the merge (claude's call).
+4. Court runs on the MacBook (Edward).
+5. `.claude/agents/` in git → only `backtest-judge.md` is tracked; everything else under `.claude/` stays local
+   (claude's call: the other agents are retired, and local settings must not be committed).
+
+## Questions for Edward
+None open.
